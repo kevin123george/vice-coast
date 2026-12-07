@@ -1,8 +1,8 @@
 import CoreGraphics
 import Foundation
 
-/// Procedural 16-Bit Sunny Vice Beach City (2800 x 2200 world):
-/// - West: Downtown Plaza, Neon Marina, Pay 'n' Spray Garage, Boulevard Avenues
+/// Procedural 16-Bit Sunny & Neon Vice Beach City (2800 x 2200 world):
+/// - West: Downtown Plaza, Vice Vault, Pay 'n' Spray Garage, Neon Marina
 /// - Center: Art Deco Hotel Row (Coral Palms, Flamingo Plaza, Starlight Club, Sunset Towers)
 /// - East: Ocean Drive, Palm-Lined Boardwalk, Golden Beach, and Turquoise Atlantic Surf
 struct CityWorld: Sendable {
@@ -24,22 +24,13 @@ struct CityWorld: Sendable {
 
     let buildings: [BuildingBlock]
     let palms: [PalmTree]
-    let umbrellas: [BeachUmbrella]
+    let initialProps: [StreetProp]
     let speedTraps: [SpeedTrap]
     let stuntRamps: [StuntRamp]
 
     static let shared = CityWorld()
 
     init() {
-        // Art-deco pastel blocks carefully seated inside city blocks (between roads!)
-        // Block X spans:
-        // Col 0: 330 .. 730 (width 400)
-        // Col 1: 910 .. 1310 (width 400)
-        // Col 2: 1490 .. 1890 (width 400)
-        // Row Y spans:
-        // Row 0: 330 .. 710 (height 380)
-        // Row 1: 890 .. 1270 (height 380)
-        // Row 2: 1450 .. 1830 (height 380)
         self.buildings = [
             // Row 0 — North Vice
             BuildingBlock(id: "b-bank", name: "VICE VAULT", rect: CGRect(x: 355, y: 355, width: 170, height: 150), height: 46, roofHex: "#2A344B", wallHex: "#1E2638", neonTrimHex: "#3FF2FF", hasPool: false),
@@ -58,7 +49,7 @@ struct CityWorld: Sendable {
             BuildingBlock(id: "b-ocean1", name: "OCEAN VIEW", rect: CGRect(x: 1520, y: 915, width: 340, height: 160), height: 48, roofHex: "#FFCAD4", wallHex: "#CE8A98", neonTrimHex: "#FFB45E", hasPool: false),
             BuildingBlock(id: "b-ocean2", name: "MALIBU SUITE", rect: CGRect(x: 1520, y: 1100, width: 340, height: 145), height: 44, roofHex: "#B5E2FA", wallHex: "#6DA7C7", neonTrimHex: "#3FF2FF", hasPool: true),
 
-            // Row 2 — South Harbor & Spray District (leave x:340..480, y:1470..1580 open for Pay 'n' Spray!)
+            // Row 2 — South Harbor & Spray District
             BuildingBlock(id: "b-garage-wing", name: "AUTO LAB", rect: CGRect(x: 515, y: 1475, width: 185, height: 325), height: 32, roofHex: "#33415C", wallHex: "#202A3D", neonTrimHex: "#FFB45E", hasPool: false),
             BuildingBlock(id: "b-south-pad", name: nil, rect: CGRect(x: 355, y: 1630, width: 135, height: 170), height: 28, roofHex: "#FDE2E4", wallHex: "#C99CA1", neonTrimHex: "#3FF2FF", hasPool: false),
             BuildingBlock(id: "b-marina", name: "NEON MARINA", rect: CGRect(x: 940, y: 1475, width: 340, height: 165), height: 40, roofHex: "#90DBF4", wallHex: "#529CB5", neonTrimHex: "#FF5E9C", hasPool: true),
@@ -75,7 +66,6 @@ struct CityWorld: Sendable {
             treeList.append(PalmTree(id: tid, pos: Vec2(x: 2215, y: y + 55), radius: 24, phase: Double(tid) * 1.1))
             tid += 1
         }
-        // Decorative boulevard palms on sidewalk corners
         let cornerPalms: [(Double, Double)] = [
             (325, 325), (725, 325), (905, 325), (1305, 325), (1485, 325), (1885, 325),
             (325, 885), (725, 885), (905, 885), (1305, 885), (1485, 885), (1885, 885),
@@ -87,21 +77,64 @@ struct CityWorld: Sendable {
         }
         self.palms = treeList
 
-        // Retro striped beach umbrellas along Golden Beach
-        let palette: [(String, String)] = [
+        // Destructible Street Props: Beach Umbrellas, Fire Hydrants, Street Lamps, Neon Crates!
+        var propList: [StreetProp] = []
+        var pid = 0
+
+        // 1. Striped Beach Umbrellas along Golden Beach (can be blasted & scattered!)
+        let umbPalette: [(String, String)] = [
             ("#FF5E9C", "#FFF5FA"),
             ("#3FF2FF", "#FFFFFF"),
             ("#FFB45E", "#FFF8EE"),
             ("#A78BFA", "#FFFFFF")
         ]
-        var umbList: [BeachUmbrella] = []
         for idx in 0..<14 {
             let y = 260.0 + Double(idx) * 128.0
             let x = 2310.0 + ((idx % 2 == 0) ? 18.0 : 72.0)
-            let p = palette[idx % palette.count]
-            umbList.append(BeachUmbrella(id: idx, pos: Vec2(x: x, y: y), colorHex: p.0, stripeHex: p.1))
+            let p = umbPalette[idx % umbPalette.count]
+            propList.append(StreetProp(id: pid, kind: .umbrella, pos: Vec2(x: x, y: y), colorHex: p.0, stripeHex: p.1))
+            pid += 1
         }
-        self.umbrellas = umbList
+
+        // 2. Fire Hydrants along sidewalks (smash for sparkling water geyser + chaos bonus!)
+        let hydrantCoords: [(Double, Double)] = [
+            (1902, 420), (1902, 710), (1902, 1020), (1902, 1255), (1902, 1580), (1902, 1820),
+            (1322, 440), (1322, 1000), (1322, 1560),
+            (742, 440), (742, 1000), (742, 1560),
+            (902, 725), (1482, 725), (902, 1285), (1482, 1285), (510, 1445), (1120, 1445)
+        ]
+        for (hx, hy) in hydrantCoords {
+            propList.append(StreetProp(id: pid, kind: .hydrant, pos: Vec2(x: hx, y: hy), colorHex: "#FF4258"))
+            pid += 1
+        }
+
+        // 3. Glowing Art-Deco Street Lamps (cast light pools in Sunset & Neon Night, smashable!)
+        let lampColors = ["#FFB45E", "#3FF2FF", "#FF5E9C"]
+        for (idx, y) in stride(from: 360.0, through: 1840.0, by: 240.0).enumerated() {
+            propList.append(StreetProp(id: pid, kind: .streetLamp, pos: Vec2(x: 1906, y: y), colorHex: lampColors[idx % lampColors.count]))
+            pid += 1
+            propList.append(StreetProp(id: pid, kind: .streetLamp, pos: Vec2(x: 2054, y: y + 110), colorHex: lampColors[(idx + 1) % lampColors.count]))
+            pid += 1
+            propList.append(StreetProp(id: pid, kind: .streetLamp, pos: Vec2(x: 1326, y: y + 60), colorHex: lampColors[(idx + 2) % lampColors.count]))
+            pid += 1
+            propList.append(StreetProp(id: pid, kind: .streetLamp, pos: Vec2(x: 746, y: y + 60), colorHex: lampColors[idx % lampColors.count]))
+            pid += 1
+        }
+
+        // 4. Bonus Neon Cargo Crates near Marina, Arcade 86 & Ocean Pier (smash for $75 cash!)
+        let crateCoords: [(Double, Double)] = [
+            (922, 1650), (922, 1685), (1298, 1660),
+            (338, 1220), (338, 1255),
+            (1898, 1815), (1898, 1850),
+            (522, 338), (558, 338),
+            (1505, 895), (2135, 1080), (2135, 1115)
+        ]
+        for (cx, cy) in crateCoords {
+            propList.append(StreetProp(id: pid, kind: .neonCrate, pos: Vec2(x: cx, y: cy), colorHex: "#FFB45E", stripeHex: "#3FF2FF"))
+            pid += 1
+        }
+
+        self.initialProps = propList
 
         // 4 Radar Speed Trap Gates along main avenues
         self.speedTraps = [

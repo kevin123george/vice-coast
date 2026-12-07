@@ -5,42 +5,50 @@ struct MainView: View {
     @Bindable var engine: ViceGameEngine
     @State private var downMonitor: Any?
     @State private var upMonitor: Any?
+    @State private var flagsMonitor: Any?
 
     var body: some View {
         ZStack {
+            // 1. Live 60fps 16-Bit 2.5D Vice Coast Canvas
             ViceWorldCanvasView(engine: engine)
 
+            // 2. Optional Retro CRT Scanline Filter
             if engine.crtScanlines {
                 CRTScanlineOverlay()
                     .allowsHitTesting(false)
             }
 
+            // 3. In-Game Retro Arcade HUD
             if engine.screenState == .playing {
-                gameHUD
-            } else {
+                hudOverlay
+            }
+
+            // 4. Title / Wasted / Busted Overlays
+            if engine.screenState == .title {
                 titleOverlay
+            } else if engine.screenState == .wasted || engine.screenState == .busted {
+                endStateOverlay(isBusted: engine.screenState == .busted)
             }
         }
         .background(ViceWindowConfigurator())
-        .preferredColorScheme(.dark)
         .onAppear { installKeyMonitors() }
         .onDisappear { removeKeyMonitors() }
     }
 
-    // MARK: - Live Arcade HUD
+    // MARK: - Retro Vice Arcade HUD
 
-    private var gameHUD: some View {
+    private var hudOverlay: some View {
         VStack(spacing: 0) {
             // TOP HUD ROW
-            HStack(alignment: .top, spacing: 14) {
-                // Top-Left: Atelier Astra + Vice Coast + Cash + Wanted Stars
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 9) {
-                        AtelierAstraMark(size: 26)
-                        VStack(alignment: .leading, spacing: 0.5) {
+            HStack(alignment: .top) {
+                // Top-Left: Atelier Astra Badge + Cash + Wanted Stars + Combo + HP/Nitro + Weapons
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 8) {
+                        AtelierAstraMark(size: 22)
+                        VStack(alignment: .leading, spacing: 0) {
                             Text("VICE COAST")
-                                .font(.system(size: 16, weight: .black, design: .rounded))
-                                .italic()
+                                .font(.system(size: 13, weight: .black, design: .rounded))
+                                .tracking(0.8)
                                 .foregroundStyle(
                                     LinearGradient(
                                         colors: [Color(hex: "#FF5E9C"), Color(hex: "#FFB45E"), Color(hex: "#3FF2FF")],
@@ -53,11 +61,21 @@ struct MainView: View {
                                 .tracking(1.1)
                                 .foregroundStyle(Color(hex: "#3FF2FF").opacity(0.82))
                         }
+
+                        if engine.player.comboMultiplier > 1 {
+                            Text("×\(engine.player.comboMultiplier)")
+                                .font(.system(size: 12, weight: .black, design: .monospaced))
+                                .foregroundStyle(Color(hex: "#070B12"))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Color(hex: "#FFB45E")))
+                                .shadow(color: Color(hex: "#FFB45E").opacity(0.65), radius: 5)
+                        }
                     }
 
-                    HStack(spacing: 12) {
+                    HStack(spacing: 10) {
                         Text(formatCash(engine.player.cash))
-                            .font(.system(size: 22, weight: .black, design: .monospaced))
+                            .font(.system(size: 21, weight: .black, design: .monospaced))
                             .monospacedDigit()
                             .foregroundStyle(Color(hex: "#2FD38F"))
                             .shadow(color: Color.black.opacity(0.6), radius: 3, y: 2)
@@ -67,53 +85,79 @@ struct MainView: View {
                             ForEach(1...5, id: \.self) { star in
                                 let lit = star <= engine.player.wantedLevel
                                 Image(systemName: lit ? "star.fill" : "star")
-                                    .font(.system(size: 13))
+                                    .font(.system(size: 12.5))
                                     .foregroundStyle(lit ? Color(hex: "#FFB45E") : Color.white.opacity(0.22))
                                     .shadow(color: lit ? Color(hex: "#FF5E9C").opacity(0.8) : .clear, radius: 4)
                             }
                         }
                     }
 
-                    // Vehicle / Player Armor Bar
-                    HStack(spacing: 6) {
-                        Text("HP")
-                            .font(.system(size: 9, weight: .black, design: .monospaced))
-                            .foregroundStyle(Color(hex: "#FF5E9C"))
+                    // HP & Nitro Bars
+                    VStack(alignment: .leading, spacing: 4) {
+                        let hpMax = engine.currentVehicle?.kind.baseHealth ?? 100.0
                         let hp = engine.currentVehicle?.health ?? engine.player.health
-                        GeometryReader { g in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Color.white.opacity(0.14))
-                                Capsule()
-                                    .fill(
-                                        LinearGradient(
-                                            colors: [Color(hex: "#FF5E9C"), Color(hex: "#FFB45E")],
-                                            startPoint: .leading,
-                                            endPoint: .trailing
+                        hudMeterBar(label: "HP", ratio: hp / max(1, hpMax), colors: [Color(hex: "#FF5E9C"), Color(hex: "#FFB45E")])
+                        hudMeterBar(label: "N2O", ratio: engine.player.nitro / 100.0, colors: [Color(hex: "#3FF2FF"), Color(hex: "#A78BFA")])
+                    }
+
+                    // Compact Arcade Weapon Selector (1 / 2 / 3)
+                    HStack(spacing: 5) {
+                        ForEach(WeaponKind.allCases, id: \.self) { w in
+                            let selected = engine.player.weapon == w
+                            Button {
+                                engine.selectWeapon(w)
+                            } label: {
+                                HStack(spacing: 3) {
+                                    Text(w.shortKey)
+                                        .font(.system(size: 8.5, weight: .black, design: .monospaced))
+                                        .foregroundStyle(selected ? Color(hex: "#070B12") : Color.white.opacity(0.65))
+                                        .frame(width: 13, height: 13)
+                                        .background(RoundedRectangle(cornerRadius: 3).fill(selected ? Color(hex: w.accentHex) : Color.white.opacity(0.14)))
+                                    Text(w == .blaster ? "SMG" : (w == .rocket ? "RKT" : "GRN"))
+                                        .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(selected ? Color(hex: w.accentHex) : Color.white.opacity(0.55))
+                                }
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 3)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6)
+                                        .fill(selected ? Color(hex: w.accentHex).opacity(0.16) : Color.white.opacity(0.05))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 6)
+                                                .strokeBorder(selected ? Color(hex: w.accentHex).opacity(0.75) : Color.clear, lineWidth: 1)
                                         )
-                                    )
-                                    .frame(width: max(4, g.size.width * min(1, max(0, hp / 100.0))))
+                                )
                             }
+                            .buttonStyle(.plain)
                         }
-                        .frame(width: 112, height: 6)
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 11)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 10)
                 .background(hudPanelBackground(borderHex: "#3FF2FF"))
                 .padding(.leading, 56)
 
                 Spacer()
 
-                // Top-Right: Mission Card + Quick Toggles
+                // Top-Right: Time of Day + 3-Station Radio + CRT/SFX + Active Mission Card
                 VStack(alignment: .trailing, spacing: 8) {
-                    HStack(spacing: 7) {
+                    HStack(spacing: 6) {
                         hudTogglePill(
-                            icon: engine.radioEnabled ? "music.note" : "speaker.slash",
-                            label: engine.radioEnabled ? "VICE FM 86.4" : "RADIO OFF",
-                            active: engine.radioEnabled,
-                            tintHex: "#FF5E9C"
+                            icon: engine.timeOfDay.icon,
+                            label: engine.timeOfDay.label,
+                            active: true,
+                            tintHex: engine.timeOfDay.tintHex
                         ) {
-                            engine.radioEnabled.toggle()
+                            engine.cycleTimeOfDay()
+                        }
+
+                        hudTogglePill(
+                            icon: engine.radioStation == .off ? "speaker.slash" : "music.note",
+                            label: engine.radioStation.label,
+                            active: engine.radioStation != .off,
+                            tintHex: engine.radioStation.tintHex
+                        ) {
+                            engine.cycleRadioStation()
                         }
 
                         hudTogglePill(
@@ -191,8 +235,29 @@ struct MainView: View {
                 .padding(.horizontal, 22)
                 .padding(.vertical, 10)
                 .background(hudPanelBackground(borderHex: b.accentHex))
-                .padding(.top, 16)
+                .padding(.top, 14)
                 .transition(.scale(scale: 0.92).combined(with: .opacity))
+            }
+
+            // Busted Danger Warning Bar
+            if engine.bustedProgress > 0.12 {
+                VStack(spacing: 3) {
+                    Text("VCPD PINNING YOU — HIT NITRO [SHIFT]!")
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .foregroundStyle(Color(hex: "#FF5A64"))
+                    Capsule()
+                        .fill(Color.white.opacity(0.2))
+                        .frame(width: 190, height: 6)
+                        .overlay(alignment: .leading) {
+                            Capsule()
+                                .fill(Color(hex: "#FF5A64"))
+                                .frame(width: max(6, 190 * engine.bustedProgress))
+                        }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(hudPanelBackground(borderHex: "#FF5A64"))
+                .padding(.top, 8)
             }
 
             Spacer()
@@ -207,14 +272,18 @@ struct MainView: View {
 
                 Spacer()
 
-                // Bottom-Right: Digital Speedometer + Vehicle Badge + Controls
+                // Bottom-Right: Digital Speedometer + Vehicle Status + Controls
                 VStack(alignment: .trailing, spacing: 8) {
                     HStack(alignment: .lastTextBaseline, spacing: 10) {
                         VStack(alignment: .trailing, spacing: 2) {
-                            Text(engine.currentVehicle?.kind.displayName ?? "ON FOOT")
+                            Text(engine.currentVehicle?.kind.displayName ?? "ON FOOT · \(engine.player.weapon.label)")
                                 .font(.system(size: 11, weight: .black, design: .monospaced))
-                                .foregroundStyle(Color(hex: engine.currentVehicle?.colorHex ?? "#3FF2FF"))
-                            if engine.currentVehicle?.drifting == true {
+                                .foregroundStyle(Color(hex: engine.currentVehicle?.colorHex ?? engine.player.weapon.accentHex))
+                            if engine.currentVehicle?.nitroActive == true {
+                                Text("NITRO TURBO!")
+                                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                                    .foregroundStyle(Color(hex: "#3FF2FF"))
+                            } else if engine.currentVehicle?.drifting == true {
                                 Text("DRIFT!")
                                     .font(.system(size: 10, weight: .black, design: .monospaced))
                                     .foregroundStyle(Color(hex: "#FF5E9C"))
@@ -229,7 +298,7 @@ struct MainView: View {
                             Text("\(engine.currentSpeedMPH)")
                                 .font(.system(size: 36, weight: .black, design: .monospaced))
                                 .monospacedDigit()
-                                .foregroundStyle(engine.currentSpeedMPH >= 105 ? Color(hex: "#FF5E9C") : Color(hex: "#3FF2FF"))
+                                .foregroundStyle(engine.currentSpeedMPH >= 110 ? Color(hex: "#FF5E9C") : Color(hex: "#3FF2FF"))
                             Text("MPH")
                                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                                 .foregroundStyle(Color.white.opacity(0.65))
@@ -237,14 +306,16 @@ struct MainView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(hudPanelBackground(borderHex: "#FF5E9C"))
+                    .background(hudPanelBackground(borderHex: engine.currentVehicle?.nitroActive == true ? "#3FF2FF" : "#FF5E9C"))
 
-                    HStack(spacing: 8) {
+                    HStack(spacing: 7) {
                         controlChip("WASD", "Drive")
+                        controlChip("Shift", "Nitro")
                         controlChip("Space", "Drift")
+                        controlChip("J", "Fire")
                         controlChip("F", "Car")
-                        controlChip("H", "Horn")
-                        controlChip("R", "Respawn")
+                        controlChip("N", "Night")
+                        controlChip("M", "Radio")
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -272,8 +343,7 @@ struct MainView: View {
             )
             .ignoresSafeArea()
 
-            VStack(spacing: 22) {
-                // Studio Lockup
+            VStack(spacing: 20) {
                 HStack(spacing: 9) {
                     AtelierAstraMark(size: 28)
                     Text("ATELIER ASTRA PRESENTS")
@@ -282,7 +352,6 @@ struct MainView: View {
                         .foregroundStyle(Color(hex: "#3FF2FF"))
                 }
 
-                // Retro 80s Chrome / Sunset Title
                 VStack(spacing: 6) {
                     Text("VICE COAST")
                         .font(.system(size: 62, weight: .black, design: .rounded))
@@ -296,13 +365,12 @@ struct MainView: View {
                         )
                         .shadow(color: Color(hex: "#FF5E9C").opacity(0.55), radius: 18, y: 4)
 
-                    Text("16-BIT SUNNY BEACH SANDBOX · CONVERTIBLES · SPEED TRAPS · HEIST GETAWAYS")
+                    Text("NITRO TURBO · NEON NIGHT · 3 RADIO STATIONS · CHAOS SANDBOX")
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .tracking(1.2)
-                        .foregroundStyle(Color.white.opacity(0.84))
+                        .foregroundStyle(Color.white.opacity(0.86))
                 }
 
-                // Play CTA
                 Button {
                     engine.startGame()
                 } label: {
@@ -330,38 +398,38 @@ struct MainView: View {
                 }
                 .buttonStyle(.plain)
 
-                // Crisp Controls Strip
-                HStack(spacing: 12) {
-                    controlChip("WASD / Arrows", "Drive & Run")
-                    controlChip("Space", "Handbrake Drift")
-                    controlChip("F / E", "Steal & Exit Car")
-                    controlChip("M", "Vice FM 86.4")
-                    controlChip("C", "CRT Filter")
+                HStack(spacing: 10) {
+                    controlChip("WASD", "Drive")
+                    controlChip("Shift", "Nitro")
+                    controlChip("Space", "Drift")
+                    controlChip("J / 1-3", "Weapons")
+                    controlChip("N", "Day/Night")
+                    controlChip("M", "3 Radios")
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .background(hudPanelBackground(borderHex: "#3FF2FF"))
 
                 if engine.player.highScore > 0 {
-                    Text("HIGH SCORE $\(engine.player.highScore)")
+                    Text("HIGH SCORE \(formatCash(engine.player.highScore))")
                         .font(.system(size: 12, weight: .bold, design: .monospaced))
                         .foregroundStyle(Color(hex: "#FFB45E"))
                 }
 
-                Text("Calm things, carefully made — except when drifting at 130 MPH.")
+                Text("Calm things, carefully made — except when drifting through Neon Night at 150 MPH.")
                     .font(.system(size: 11.5, design: .serif))
                     .italic()
-                    .foregroundStyle(Color.white.opacity(0.55))
+                    .foregroundStyle(Color.white.opacity(0.58))
             }
             .padding(34)
             .background(
                 RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .fill(Color(hex: "#070B12").opacity(0.80))
+                    .fill(Color(hex: "#070B12").opacity(0.82))
                     .overlay(
                         RoundedRectangle(cornerRadius: 28, style: .continuous)
                             .strokeBorder(
                                 LinearGradient(
-                                    colors: [Color(hex: "#FF5E9C").opacity(0.7), Color(hex: "#3FF2FF").opacity(0.7)],
+                                    colors: [Color(hex: "#FF5E9C").opacity(0.75), Color(hex: "#3FF2FF").opacity(0.75)],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 ),
@@ -373,14 +441,82 @@ struct MainView: View {
         }
     }
 
+    // MARK: - Classic Retro WASTED / BUSTED Overlay
+
+    private func endStateOverlay(isBusted: Bool) -> some View {
+        let title = isBusted ? "BUSTED" : "WASTED"
+        let accent = isBusted ? "#3FF2FF" : "#FF5A64"
+        let subtitle = isBusted
+            ? "VCPD IMPOUNDED YOUR RIDE · 15% BAIL FEE"
+            : "PATCHED UP AT OCEAN VIEW MEDICAL · 15% BILL"
+
+        return ZStack {
+            Color(hex: "#070B12").opacity(0.68).ignoresSafeArea()
+
+            VStack(spacing: 16) {
+                Text(title)
+                    .font(.system(size: 64, weight: .black, design: .rounded))
+                    .italic()
+                    .foregroundStyle(Color(hex: accent))
+                    .shadow(color: Color(hex: accent).opacity(0.75), radius: 22)
+
+                Text(subtitle)
+                    .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.85))
+
+                HStack(spacing: 18) {
+                    Text("SCORE \(formatCash(engine.player.score))")
+                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Color(hex: "#2FD38F"))
+                    Text("CHAOS \(engine.player.chaosCount)")
+                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Color(hex: "#FFB45E"))
+                }
+
+                Button {
+                    engine.startGame()
+                } label: {
+                    Text("BACK ON OCEAN DRIVE  [ENTER]")
+                        .font(.system(size: 13, weight: .black, design: .monospaced))
+                        .foregroundStyle(Color(hex: "#070B12"))
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 12)
+                        .background(Capsule().fill(Color(hex: accent)))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 6)
+            }
+            .padding(32)
+            .background(hudPanelBackground(borderHex: accent))
+        }
+    }
+
     // MARK: - HUD Helpers
+
+    private func hudMeterBar(label: String, ratio: Double, colors: [Color]) -> some View {
+        HStack(spacing: 6) {
+            Text(label)
+                .font(.system(size: 8.5, weight: .black, design: .monospaced))
+                .foregroundStyle(colors.first ?? .white)
+                .frame(width: 24, alignment: .leading)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.14))
+                    Capsule()
+                        .fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
+                        .frame(width: max(3, g.size.width * min(1, max(0, ratio))))
+                }
+            }
+            .frame(width: 118, height: 5.5)
+        }
+    }
 
     private func hudPanelBackground(borderHex: String) -> some View {
         RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .fill(Color(hex: "#070B12").opacity(0.80))
+            .fill(Color(hex: "#070B12").opacity(0.82))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color(hex: borderHex).opacity(0.45), lineWidth: 1.1)
+                    .strokeBorder(Color(hex: borderHex).opacity(0.48), lineWidth: 1.1)
             )
             .shadow(color: Color.black.opacity(0.35), radius: 10, y: 4)
     }
@@ -389,17 +525,20 @@ struct MainView: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: icon)
-                    .font(.system(size: 10.5, weight: .bold))
+                    .font(.system(size: 10, weight: .bold))
                 Text(label)
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .font(.system(size: 10, weight: .black, design: .monospaced))
             }
-            .foregroundStyle(active ? Color(hex: tintHex) : Color.white.opacity(0.45))
-            .padding(.horizontal, 10)
+            .foregroundStyle(active ? Color(hex: tintHex) : Color.white.opacity(0.5))
+            .padding(.horizontal, 9.5)
             .padding(.vertical, 6)
             .background(
                 Capsule()
-                    .fill(Color(hex: "#070B12").opacity(0.80))
-                    .overlay(Capsule().strokeBorder(active ? Color(hex: tintHex).opacity(0.55) : Color.white.opacity(0.15), lineWidth: 1))
+                    .fill(Color(hex: "#070B12").opacity(0.82))
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(active ? Color(hex: tintHex).opacity(0.65) : Color.white.opacity(0.16), lineWidth: 1)
+                    )
             )
         }
         .buttonStyle(.plain)
@@ -410,12 +549,12 @@ struct MainView: View {
             Text(key)
                 .font(.system(size: 9.5, weight: .black, design: .monospaced))
                 .foregroundStyle(Color(hex: "#070B12"))
-                .padding(.horizontal, 5.5)
+                .padding(.horizontal, 5)
                 .padding(.vertical, 2)
                 .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: "#3FF2FF")))
             Text(label)
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(0.80))
+                .foregroundStyle(Color.white.opacity(0.82))
         }
     }
 
@@ -432,7 +571,7 @@ struct MainView: View {
         return "$\(formatted)"
     }
 
-    // MARK: - NSEvent Monitors
+    // MARK: - NSEvent Monitors (KeyDown + KeyUp + Shift FlagsChanged)
 
     private func installKeyMonitors() {
         guard downMonitor == nil, !CommandLine.arguments.contains("--export-screenshots") else { return }
@@ -444,11 +583,16 @@ struct MainView: View {
             engine.handleKeyUp(event)
             return event
         }
+        flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
+            engine.handleFlagsChanged(event)
+            return event
+        }
     }
 
     private func removeKeyMonitors() {
         if let m = downMonitor { NSEvent.removeMonitor(m); downMonitor = nil }
         if let m = upMonitor { NSEvent.removeMonitor(m); upMonitor = nil }
+        if let m = flagsMonitor { NSEvent.removeMonitor(m); flagsMonitor = nil }
         engine.clearInputs()
     }
 }
@@ -464,7 +608,6 @@ private struct ViceRadarMinimap: View {
             let sx = size.width / CityWorld.width
             let sy = size.height / CityWorld.height
 
-            // City turf + Beach + Ocean
             ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(hex: "#12222E")))
             ctx.fill(
                 Path(CGRect(x: CityWorld.beachSandX * sx, y: 0, width: (CityWorld.oceanWaterX - CityWorld.beachSandX) * sx, height: size.height)),
@@ -475,7 +618,6 @@ private struct ViceRadarMinimap: View {
                 with: .color(Color(hex: "#1CA8BE").opacity(0.80))
             )
 
-            // Roads
             for rx in CityWorld.verticalRoadXs {
                 ctx.fill(Path(CGRect(x: (rx - 64) * sx, y: 176 * sy, width: 128 * sx, height: (CityWorld.height - 352) * sy)), with: .color(Color.white.opacity(0.18)))
             }
@@ -483,26 +625,22 @@ private struct ViceRadarMinimap: View {
                 ctx.fill(Path(CGRect(x: 176 * sx, y: (ry - 64) * sy, width: 1868 * sx, height: 128 * sy)), with: .color(Color.white.opacity(0.18)))
             }
 
-            // Pay 'n' Spray dot (amber)
             let sp = CGPoint(x: CityWorld.sprayShopRect.midX * sx, y: CityWorld.sprayShopRect.midY * sy)
             ctx.fill(Path(ellipseIn: CGRect(x: sp.x - 3.5, y: sp.y - 3.5, width: 7, height: 7)), with: .color(Color(hex: "#FFB45E")))
 
-            // Speed traps (pink ticks)
             for t in engine.speedTraps {
                 let p = CGPoint(x: t.pos.x * sx, y: t.pos.y * sy)
                 ctx.fill(Path(CGRect(x: p.x - 2, y: p.y - 2, width: 4, height: 4)), with: .color(Color(hex: "#FF5E9C")))
             }
 
-            // Active Mission Beacon (pulsing cyan)
             if let m = engine.activeMission {
                 let mp = CGPoint(x: m.targetPos.x * sx, y: m.targetPos.y * sy)
                 let r = 4.0 + 2.0 * sin(engine.worldTime * 6.0)
                 ctx.fill(Path(ellipseIn: CGRect(x: mp.x - r, y: mp.y - r, width: r * 2, height: r * 2)), with: .color(Color(hex: "#3FF2FF")))
             }
 
-            // Police blips (flashing red/blue)
             let flashRed = sin(engine.worldTime * 14.0) >= 0
-            for v in engine.vehicles where v.isPoliceAI {
+            for v in engine.vehicles where v.isPoliceAI && !v.isWrecked {
                 let cp = CGPoint(x: v.pos.x * sx, y: v.pos.y * sy)
                 ctx.fill(
                     Path(ellipseIn: CGRect(x: cp.x - 3, y: cp.y - 3, width: 6, height: 6)),
@@ -510,7 +648,14 @@ private struct ViceRadarMinimap: View {
                 )
             }
 
-            // Player indicator (bright white triangle)
+            // VCPD Chopper indicator (flashing cyan/white cross)
+            if engine.chopper.active {
+                let hp = CGPoint(x: engine.chopper.pos.x * sx, y: engine.chopper.pos.y * sy)
+                ctx.fill(Path(CGRect(x: hp.x - 4.5, y: hp.y - 1.2, width: 9, height: 2.4)), with: .color(.white))
+                ctx.fill(Path(CGRect(x: hp.x - 1.2, y: hp.y - 4.5, width: 2.4, height: 9)), with: .color(Color(hex: "#3FF2FF")))
+            }
+
+            // Player triangle
             let pp = CGPoint(x: engine.player.pos.x * sx, y: engine.player.pos.y * sy)
             var pCtx = ctx
             pCtx.translateBy(x: pp.x, y: pp.y)
@@ -533,7 +678,7 @@ private struct CRTScanlineOverlay: View {
         Canvas { ctx, size in
             var y: CGFloat = 0
             while y < size.height {
-                ctx.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 1)), with: .color(Color.black.opacity(0.085)))
+                ctx.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 1)), with: .color(Color.black.opacity(0.08)))
                 y += 3
             }
         }
@@ -594,10 +739,12 @@ private struct ViceWindowConfigurator: NSViewRepresentable {
             if let win = v.window {
                 win.titlebarAppearsTransparent = true
                 win.titleVisibility = .hidden
-                win.backgroundColor = NSColor(red: 7.0/255.0, green: 11.0/255.0, blue: 18.0/255.0, alpha: 1)
+                win.isMovableByWindowBackground = true
+                win.backgroundColor = NSColor(red: 7.0/255.0, green: 11.0/255.0, blue: 18.0/255.0, alpha: 1.0)
             }
         }
         return v
     }
+
     func updateNSView(_ nsView: NSView, context: Context) {}
 }

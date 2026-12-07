@@ -6,6 +6,7 @@ import SwiftUI
 enum GameScreenState: Equatable, Sendable {
     case title
     case playing
+    case wasted
     case busted
 }
 
@@ -19,19 +20,24 @@ final class ViceGameEngine {
     var frameTick: UInt64 = 0
     var worldTime: Double = 0
 
-    // Settings
+    // Settings & Atmosphere
     var soundEnabled: Bool = true {
         didSet { audio.setMasterEnabled(soundEnabled) }
     }
-    var radioEnabled: Bool = true {
-        didSet { audio.setRadioEnabled(radioEnabled) }
+    var radioStation: RadioStation = .viceFM {
+        didSet { audio.setStation(radioStation) }
     }
+    var timeOfDay: TimeOfDay = .sunny
     var crtScanlines: Bool = true
 
     // Entities
     var player = PlayerState(pos: Vec2(x: 1965, y: 1200))
     var vehicles: [Vehicle] = []
     var pedestrians: [Pedestrian] = []
+    var streetProps: [StreetProp] = []
+    var projectiles: [Projectile] = []
+    var explosions: [ExplosionRing] = []
+    var chopper = PoliceChopper()
     var skidMarks: [SkidMark] = []
     var particles: [Particle] = []
     var speedTraps: [SpeedTrap] = []
@@ -39,17 +45,20 @@ final class ViceGameEngine {
     var activeMission: ActiveMission?
     var banner: FloatingBanner?
 
-    // Camera
+    // Camera & Screen FX
     var cameraPos = Vec2(x: 1940, y: 1180)
     var cameraZoom: Double = 1.0
     var screenShake: Double = 0
     var speedFlashAlpha: Double = 0
+    var bustedProgress: Double = 0 // 0...1 when cops pin you down
 
     // Live Input State (macOS keyCodes)
     private var pressedKeys: Set<UInt16> = []
     private var sprayCooldown: Double = 0
     private var policeSpawnTimer: Double = 0
+    private var trafficRespawnTimer: Double = 0
     private var missionIndex: Int = 0
+    private var wasNitroActive: Bool = false
     private var loopTask: Task<Void, Never>?
     private var lastFrameDate = Date()
 
@@ -108,26 +117,61 @@ final class ViceGameEngine {
     func startGame() {
         audio.startIfNeeded()
         audio.setMasterEnabled(soundEnabled)
-        audio.setRadioEnabled(radioEnabled)
+        audio.setStation(radioStation)
         resetWorldEntities()
         screenState = .playing
-        showBanner(title: "WELCOME TO VICE COAST", subtitle: "BY ATELIER ASTRA · FOLLOW THE CYAN BEACON", accentHex: "#3FF2FF", duration: 3.4)
+        showBanner(
+            title: "WELCOME TO VICE COAST",
+            subtitle: "SHIFT NITRO · J FIRE · N NIGHT MODE · M RADIO",
+            accentHex: "#3FF2FF",
+            duration: 3.6
+        )
+    }
+
+    func cycleRadioStation() {
+        radioStation = radioStation.next()
+        audio.play(.radioSwitch)
+        showBanner(title: radioStation.label, subtitle: radioStation.genreTag, accentHex: radioStation.tintHex, duration: 2.0)
+    }
+
+    func cycleTimeOfDay() {
+        timeOfDay = timeOfDay.next()
+        let sub = switch timeOfDay {
+        case .sunny: "TURQUOISE SURF · CLASSIC 1986 COAST"
+        case .sunset: "OUTRUN HORIZON · STREETLAMPS IGNITED"
+        case .neonNight: "HEADLIGHTS ON · NEON STRIP OVERDRIVE"
+        }
+        showBanner(title: timeOfDay.label, subtitle: sub, accentHex: timeOfDay.tintHex, duration: 2.0)
+    }
+
+    func selectWeapon(_ kind: WeaponKind) {
+        player.weapon = kind
+        showBanner(title: kind.label, subtitle: "PRESS J OR X TO FIRE", accentHex: kind.accentHex, duration: 1.5)
     }
 
     func resetWorldEntities() {
         pressedKeys.removeAll()
         skidMarks.removeAll()
         particles.removeAll()
+        projectiles.removeAll()
+        explosions.removeAll()
+        streetProps = world.initialProps
         speedTraps = world.speedTraps
         stuntRamps = world.stuntRamps
+        chopper = PoliceChopper()
         sprayCooldown = 0
         policeSpawnTimer = 0
+        trafficRespawnTimer = 0
         screenShake = 0
         speedFlashAlpha = 0
+        bustedProgress = 0
+        wasNitroActive = false
 
         let prevHigh = player.highScore
+        let prevCash = screenState == .title ? 500 : max(500, Int(Double(player.cash) * 0.85))
         player = PlayerState(pos: Vec2(x: 1965, y: 1200))
         player.highScore = prevHigh
+        player.cash = prevCash
 
         // Spawn Player's signature turquoise Palm Spider convertible right on Ocean Drive!
         var starterCar = Vehicle(
@@ -136,6 +180,7 @@ final class ViceGameEngine {
             pos: Vec2(x: 1965, y: 1200),
             angle: -.pi / 2,
             colorHex: "#3FF2FF",
+            health: 100,
             isPlayerOwned: true
         )
         starterCar.speed = 0
@@ -151,36 +196,16 @@ final class ViceGameEngine {
             (.viceCab, 1460, 1420, .pi, "#FFD15C"),
             (.cheetah, 395, 1410, 0, "#3FF2FF"),
             (.palmSpider, 1930, 1740, -.pi / 2, "#FF75B5"),
-            (.police, 855, 420, .pi / 2, "#F2FAFF")
+            (.police, 855, 420, .pi / 2, "#F2FAFF"),
+            (.interceptor, 1440, 320, 0, "#182235")
         ]
         for (kind, x, y, ang, hex) in parkedSpecs {
-            spawned.append(Vehicle(id: UUID(), kind: kind, pos: Vec2(x: x, y: y), angle: ang, colorHex: hex))
+            spawned.append(Vehicle(id: UUID(), kind: kind, pos: Vec2(x: x, y: y), angle: ang, colorHex: hex, health: kind.baseHealth))
         }
 
         // Cruising AI Traffic along avenues
-        let trafficKinds: [VehicleKind] = [.viceCab, .palmSpider, .muscle, .cheetah, .starlightGT]
-        let trafficColors = ["#FF5E9C", "#FFD15C", "#3FF2FF", "#FFB45E", "#A78BFA", "#7CF5D4", "#FFF5E4"]
         for i in 0..<14 {
-            let vertical = i % 2 == 0
-            let kind = trafficKinds[i % trafficKinds.count]
-            let color = trafficColors[(i * 3) % trafficColors.count]
-            if vertical {
-                let rx = CityWorld.verticalRoadXs[i % CityWorld.verticalRoadXs.count]
-                let dir: Double = (i % 4 < 2) ? .pi / 2 : -.pi / 2
-                let laneOffset: Double = dir > 0 ? -24 : 24
-                let py = 320.0 + Double((i * 217) % 1500)
-                var v = Vehicle(id: UUID(), kind: kind, pos: Vec2(x: rx + laneOffset, y: py), angle: dir, colorHex: color, isTrafficAI: true)
-                v.aiTargetSpeed = 120 + Double((i * 19) % 75)
-                spawned.append(v)
-            } else {
-                let ry = CityWorld.horizontalRoadYs[i % CityWorld.horizontalRoadYs.count]
-                let dir: Double = (i % 4 < 2) ? 0 : .pi
-                let laneOffset: Double = dir == 0 ? 24 : -24
-                let px = 340.0 + Double((i * 251) % 1500)
-                var v = Vehicle(id: UUID(), kind: kind, pos: Vec2(x: px, y: ry + laneOffset), angle: dir, colorHex: color, isTrafficAI: true)
-                v.aiTargetSpeed = 120 + Double((i * 23) % 75)
-                spawned.append(v)
-            }
+            spawned.append(makeTrafficVehicle(seed: i))
         }
         vehicles = spawned
 
@@ -212,6 +237,31 @@ final class ViceGameEngine {
         assignNextMission()
     }
 
+    private func makeTrafficVehicle(seed i: Int) -> Vehicle {
+        let trafficKinds: [VehicleKind] = [.viceCab, .palmSpider, .muscle, .cheetah, .starlightGT]
+        let trafficColors = ["#FF5E9C", "#FFD15C", "#3FF2FF", "#FFB45E", "#A78BFA", "#7CF5D4", "#FFF5E4"]
+        let vertical = i % 2 == 0
+        let kind = trafficKinds[i % trafficKinds.count]
+        let color = trafficColors[(i * 3) % trafficColors.count]
+        if vertical {
+            let rx = CityWorld.verticalRoadXs[i % CityWorld.verticalRoadXs.count]
+            let dir: Double = (i % 4 < 2) ? .pi / 2 : -.pi / 2
+            let laneOffset: Double = dir > 0 ? -24 : 24
+            let py = 320.0 + Double((i * 217) % 1500)
+            var v = Vehicle(id: UUID(), kind: kind, pos: Vec2(x: rx + laneOffset, y: py), angle: dir, colorHex: color, health: kind.baseHealth, isTrafficAI: true)
+            v.aiTargetSpeed = 120 + Double((i * 19) % 75)
+            return v
+        } else {
+            let ry = CityWorld.horizontalRoadYs[i % CityWorld.horizontalRoadYs.count]
+            let dir: Double = (i % 4 < 2) ? 0 : .pi
+            let laneOffset: Double = dir == 0 ? 24 : -24
+            let px = 340.0 + Double((i * 251) % 1500)
+            var v = Vehicle(id: UUID(), kind: kind, pos: Vec2(x: px, y: ry + laneOffset), angle: dir, colorHex: color, health: kind.baseHealth, isTrafficAI: true)
+            v.aiTargetSpeed = 120 + Double((i * 23) % 75)
+            return v
+        }
+    }
+
     // MARK: - Keyboard Input (Zero-Latency NSEvent)
 
     func handleKeyDown(_ event: NSEvent) -> Bool {
@@ -219,8 +269,8 @@ final class ViceGameEngine {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if flags.contains(.command) { return false }
 
-        if screenState == .title || screenState == .busted {
-            if code == 36 || code == 76 || code == 49 { // Return or Space
+        if screenState == .title || screenState == .busted || screenState == .wasted {
+            if code == 36 || code == 76 || code == 49 || code == 15 { // Return, Space, or R
                 startGame()
                 return true
             }
@@ -237,15 +287,29 @@ final class ViceGameEngine {
                     audio.play(.horn)
                 }
                 return true
-            case 46: // M -> Toggle Synthwave Radio
-                radioEnabled.toggle()
-                showBanner(title: radioEnabled ? "VICE FM 86.4 ON" : "RADIO MUTED", subtitle: "PRESS M TO TOGGLE SYNTHWAVE", accentHex: "#3FF2FF", duration: 1.8)
+            case 46, 48: // M or Tab -> Cycle 3 Synthwave Radio Stations
+                cycleRadioStation()
+                return true
+            case 45: // N -> Cycle Sunny / Sunset / Neon Night
+                cycleTimeOfDay()
                 return true
             case 8: // C -> CRT Scanlines
                 crtScanlines.toggle()
                 return true
-            case 15: // R -> Respawn / fresh car
+            case 15: // R -> Respawn fresh car
                 respawnPlayerCar()
+                return true
+            case 18: // 1 -> Plasma SMG
+                selectWeapon(.blaster)
+                return true
+            case 19: // 2 -> Neon Rocket
+                selectWeapon(.rocket)
+                return true
+            case 20: // 3 -> Pulse Grenade
+                selectWeapon(.grenade)
+                return true
+            case 12: // Q -> Cycle weapon
+                selectWeapon(player.weapon.next())
                 return true
             default:
                 break
@@ -258,6 +322,16 @@ final class ViceGameEngine {
 
     func handleKeyUp(_ event: NSEvent) {
         pressedKeys.remove(event.keyCode)
+    }
+
+    func handleFlagsChanged(_ event: NSEvent) {
+        // Track Shift cleanly for Nitro Turbo & Sprint!
+        if event.modifierFlags.contains(.shift) {
+            pressedKeys.insert(56)
+        } else {
+            pressedKeys.remove(56)
+            pressedKeys.remove(60)
+        }
     }
 
     func clearInputs() {
@@ -295,9 +369,16 @@ final class ViceGameEngine {
         if screenShake > 0 { screenShake = max(0, screenShake - dt * 28.0) }
         if speedFlashAlpha > 0 { speedFlashAlpha = max(0, speedFlashAlpha - dt * 2.2) }
         if sprayCooldown > 0 { sprayCooldown = max(0, sprayCooldown - dt) }
+        if player.fireCooldown > 0 { player.fireCooldown = max(0, player.fireCooldown - dt) }
+
+        if player.comboTimer > 0 {
+            player.comboTimer -= dt
+            if player.comboTimer <= 0 {
+                player.comboMultiplier = 1
+            }
+        }
 
         if screenState == .title {
-            // Attract mode: gentle scenic cruise along Ocean Drive & sunny beach
             let orbitY = 1050.0 + sin(worldTime * 0.22) * 520.0
             let orbitX = 1960.0 + cos(worldTime * 0.17) * 140.0
             cameraPos = Vec2(x: orbitX, y: orbitY)
@@ -308,20 +389,34 @@ final class ViceGameEngine {
         }
 
         guard screenState == .playing else {
+            // Keep particles/explosions animating subtly behind Wasted/Busted overlay!
+            updateParticles(dt: dt)
+            updateExplosions(dt: dt)
+            audio.updateTelemetry(inVehicle: false, speedRatio: 0, drifting: false, nitro: false, siren: false, chopper: false)
             frameTick &+= 1
             return
         }
 
-        // Update player vehicle OR on-foot movement
+        // Player movement (car or on foot)
         if let vid = player.vehicleID, let idx = vehicles.firstIndex(where: { $0.id == vid }) {
             updatePlayerVehicle(index: idx, dt: dt)
         } else {
             updatePlayerOnFoot(dt: dt)
         }
 
+        // Fire weapon (J = 38, X = 7)
+        if (isKeyDown(38) || isKeyDown(7)) && player.fireCooldown <= 0 {
+            fireActiveWeapon()
+        }
+
         updateTraffic(dt: dt)
         updatePoliceAI(dt: dt)
+        updateChopper(dt: dt)
         resolveVehicleCollisions()
+        updateBurningAndWreckedVehicles(dt: dt)
+        updateStreetProps(dt: dt)
+        updateProjectiles(dt: dt)
+        updateExplosions(dt: dt)
         updatePedestrians(dt: dt)
         updateCityFeatures(dt: dt)
         updateMission(dt: dt)
@@ -329,31 +424,55 @@ final class ViceGameEngine {
         updateParticles(dt: dt)
         updateCamera(dt: dt)
 
+        // Maintain lively traffic density after explosions
+        trafficRespawnTimer += dt
+        if trafficRespawnTimer > 4.0 {
+            trafficRespawnTimer = 0
+            let activeTraffic = vehicles.filter { $0.isTrafficAI && !$0.isWrecked }.count
+            if activeTraffic < 12 {
+                vehicles.append(makeTrafficVehicle(seed: Int.random(in: 0...999)))
+            }
+        }
+
         // Update procedural audio telemetry
         if let v = currentVehicle {
             audio.updateTelemetry(
                 inVehicle: true,
                 speedRatio: abs(v.speed) / v.kind.maxSpeed,
                 drifting: v.drifting,
-                siren: player.wantedLevel > 0
+                nitro: v.nitroActive,
+                siren: player.wantedLevel > 0,
+                chopper: chopper.active
             )
         } else {
-            audio.updateTelemetry(inVehicle: false, speedRatio: 0, drifting: false, siren: player.wantedLevel > 0)
+            audio.updateTelemetry(
+                inVehicle: false,
+                speedRatio: 0,
+                drifting: false,
+                nitro: false,
+                siren: player.wantedLevel > 0,
+                chopper: chopper.active
+            )
         }
 
         frameTick &+= 1
     }
 
-    // MARK: - Player Vehicle & On-Foot Physics
+    // MARK: - Player Vehicle & Nitro Physics
 
     private func updatePlayerVehicle(index idx: Int, dt: Double) {
         var v = vehicles[idx]
+        if v.isWrecked {
+            toggleEnterExitVehicle()
+            return
+        }
 
         let accelInput: Double = (isKeyDown(13) || isKeyDown(126)) ? 1.0 : 0.0   // W / Up
         let brakeInput: Double = (isKeyDown(1) || isKeyDown(125)) ? 1.0 : 0.0    // S / Down
         let leftInput: Double = (isKeyDown(0) || isKeyDown(123)) ? 1.0 : 0.0     // A / Left
         let rightInput: Double = (isKeyDown(2) || isKeyDown(124)) ? 1.0 : 0.0    // D / Right
-        let handbrake = isKeyDown(49) // Space
+        let handbrake = isKeyDown(49)                                             // Space
+        let shiftDown = isKeyDown(56) || isKeyDown(60)                            // Shift -> NITRO!
 
         let steer = rightInput - leftInput
         v.steerVisual = steer
@@ -361,17 +480,30 @@ final class ViceGameEngine {
         let forward = Vec2(x: cos(v.angle), y: sin(v.angle))
         let rightVec = Vec2(x: -sin(v.angle), y: cos(v.angle))
 
-        // Forward & lateral velocity components (arcade drift!)
         var fwdSpeed = v.vel.x * forward.x + v.vel.y * forward.y
         var latSpeed = v.vel.x * rightVec.x + v.vel.y * rightVec.y
 
-        // Sand slightly slows non-airborne vehicles
+        // Nitro Turbo Boost!
+        let wantsNitro = shiftDown && player.nitro > 4.0 && v.heightZ <= 2.0 && (accelInput > 0 || fwdSpeed > 80)
+        v.nitroActive = wantsNitro
+        if wantsNitro {
+            if !wasNitroActive { audio.play(.nitroIgnite) }
+            player.nitro = max(0, player.nitro - 40.0 * dt)
+            screenShake = max(screenShake, 1.4)
+        } else {
+            let recharge = v.drifting ? 34.0 : 17.0
+            player.nitro = min(100, player.nitro + recharge * dt)
+        }
+        wasNitroActive = wantsNitro
+
         let onSand = v.pos.x > CityWorld.beachSandX && v.heightZ <= 1.0
-        let maxSpd = onSand ? v.kind.maxSpeed * 0.72 : v.kind.maxSpeed
+        let baseMax = onSand ? v.kind.maxSpeed * 0.74 : v.kind.maxSpeed
+        let maxSpd = wantsNitro ? baseMax * 1.32 : baseMax
 
         if v.heightZ <= 1.0 {
-            if accelInput > 0 {
-                fwdSpeed += v.kind.acceleration * accelInput * dt
+            if accelInput > 0 || wantsNitro {
+                let boost = wantsNitro ? 1.68 : 1.0
+                fwdSpeed += v.kind.acceleration * max(accelInput, wantsNitro ? 1.0 : 0.0) * boost * dt
             }
             if brakeInput > 0 {
                 if fwdSpeed > 25 {
@@ -380,23 +512,19 @@ final class ViceGameEngine {
                     fwdSpeed -= v.kind.acceleration * 0.65 * dt
                 }
             }
-            // Rolling drag
-            let drag = handbrake ? 2.1 : 0.92
+            let drag = handbrake ? 2.1 : (wantsNitro ? 0.38 : 0.90)
             fwdSpeed *= max(0, 1.0 - drag * dt)
-            fwdSpeed = max(-maxSpd * 0.36, min(maxSpd, fwdSpeed))
+            fwdSpeed = max(-baseMax * 0.36, min(maxSpd, fwdSpeed))
 
-            // Steering scales cleanly with speed and flips in reverse
             let speedFactor = min(1.0, abs(fwdSpeed) / 140.0)
             let reverseSign = fwdSpeed >= -5 ? 1.0 : -1.0
             let driftSteerBoost = handbrake ? 1.38 : 1.0
             v.angle += steer * v.kind.turnRate * driftSteerBoost * speedFactor * reverseSign * dt
 
-            // Lateral grip: tight normally, juicy slide during handbrake drift!
             let grip = handbrake ? 2.2 : (onSand ? 4.2 : 9.0)
             latSpeed *= max(0, 1.0 - grip * dt)
             v.drifting = (handbrake && abs(fwdSpeed) > 120) || abs(latSpeed) > 95
         } else {
-            // Airborne physics!
             v.drifting = false
         }
 
@@ -405,6 +533,16 @@ final class ViceGameEngine {
         v.vel = newForward * fwdSpeed + newRight * latSpeed
         v.speed = fwdSpeed
 
+        // Nitro afterburner flames!
+        if wantsNitro {
+            let tail = v.pos - newForward * (v.kind.length * 0.54)
+            let exhaustL = tail + newRight * (v.kind.width * 0.22)
+            let exhaustR = tail - newRight * (v.kind.width * 0.22)
+            let flameCol = Bool.random() ? "#3FF2FF" : "#FF5E9C"
+            particles.append(Particle(pos: exhaustL, vel: newForward * -120 + Vec2(x: Double.random(in: -22...22), y: Double.random(in: -22...22)), colorHex: flameCol, size: Double.random(in: 5...9), life: 0.22, maxLife: 0.22))
+            particles.append(Particle(pos: exhaustR, vel: newForward * -120 + Vec2(x: Double.random(in: -22...22), y: Double.random(in: -22...22)), colorHex: "#FFB45E", size: Double.random(in: 4...8), life: 0.22, maxLife: 0.22))
+        }
+
         // Vertical stunt jump arc
         if v.heightZ > 0 || v.velZ > 0 {
             v.heightZ += v.velZ * dt
@@ -412,22 +550,19 @@ final class ViceGameEngine {
             if v.heightZ <= 0 {
                 v.heightZ = 0
                 v.velZ = 0
-                screenShake = max(screenShake, 5.0)
-                spawnBurst(at: v.pos, colorHex: "#FFB45E", count: 10)
+                screenShake = max(screenShake, 5.5)
+                spawnBurst(at: v.pos, colorHex: "#FFB45E", count: 12)
             }
         }
 
         let oldPos = v.pos
         var nextPos = v.pos + v.vel * dt
-
-        // World bounds (keep out of deep ocean!)
         nextPos.x = max(90, min(CityWorld.oceanWaterX - 30, nextPos.x))
         nextPos.y = max(90, min(CityWorld.height - 90, nextPos.y))
 
-        // Building collision (only when not flying high over low obstacles)
+        // Building collision
         if v.heightZ < 24, let hit = world.collidesWithBuilding(pos: nextPos, radius: 18) {
             let impact = v.vel.length
-            // Slide along X or Y axis cleanly
             let tryX = Vec2(x: nextPos.x, y: oldPos.y)
             let tryY = Vec2(x: oldPos.x, y: nextPos.y)
             if world.collidesWithBuilding(pos: tryX, radius: 18) == nil {
@@ -444,23 +579,22 @@ final class ViceGameEngine {
             if impact > 170 {
                 screenShake = max(screenShake, min(11, impact * 0.025))
                 audio.play(.crash)
-                spawnBurst(at: nextPos, colorHex: hit.neonTrimHex, count: 7)
-                v.health = max(15, v.health - impact * 0.022)
+                spawnBurst(at: nextPos, colorHex: hit.neonTrimHex, count: 8)
+                v.health = max(0, v.health - impact * 0.025)
+                if v.health <= 25 && !v.isBurning {
+                    igniteVehicle(&v, isPlayerCar: true)
+                }
             }
         }
 
-        // Leave tire skid marks & smoke when drifting!
+        // Tire skid marks & smoke when drifting
         if v.drifting && v.heightZ <= 1.0 {
             let rearOffset = newForward * (-v.kind.length * 0.34)
             let tireHalf = newRight * (v.kind.width * 0.36)
-            let p1From = oldPos + rearOffset + tireHalf
-            let p1To = nextPos + rearOffset + tireHalf
-            let p2From = oldPos + rearOffset - tireHalf
-            let p2To = nextPos + rearOffset - tireHalf
-            skidMarks.append(SkidMark(from: p1From, to: p1To, alpha: 0.42))
-            skidMarks.append(SkidMark(from: p2From, to: p2To, alpha: 0.42))
-            if skidMarks.count > 420 {
-                skidMarks.removeFirst(skidMarks.count - 420)
+            skidMarks.append(SkidMark(from: oldPos + rearOffset + tireHalf, to: nextPos + rearOffset + tireHalf, alpha: 0.44))
+            skidMarks.append(SkidMark(from: oldPos + rearOffset - tireHalf, to: nextPos + rearOffset - tireHalf, alpha: 0.44))
+            if skidMarks.count > 440 {
+                skidMarks.removeFirst(skidMarks.count - 440)
             }
             if Int(worldTime * 60) % 2 == 0 {
                 particles.append(
@@ -487,12 +621,12 @@ final class ViceGameEngine {
         let down = (isKeyDown(1) || isKeyDown(125)) ? 1.0 : 0.0
         let left = (isKeyDown(0) || isKeyDown(123)) ? -1.0 : 0.0
         let right = (isKeyDown(2) || isKeyDown(124)) ? 1.0 : 0.0
-        let sprint = isKeyDown(56) || isKeyDown(60) // Shift
+        let sprint = isKeyDown(56) || isKeyDown(60)
 
         let dir = Vec2(x: left + right, y: up + down)
         if dir.lengthSquared > 0.01 {
             let n = dir.normalized()
-            let spd = sprint ? 195.0 : 128.0
+            let spd = sprint ? 205.0 : 132.0
             let next = Vec2(
                 x: max(70, min(CityWorld.oceanWaterX - 18, player.pos.x + n.x * spd * dt)),
                 y: max(70, min(CityWorld.height - 70, player.pos.y + n.y * spd * dt))
@@ -503,11 +637,384 @@ final class ViceGameEngine {
             player.angle = atan2(n.y, n.x)
             player.stridePhase += dt * (sprint ? 15.0 : 10.0)
         }
+        player.nitro = min(100, player.nitro + 12.0 * dt)
     }
+
+    // MARK: - Weapons & Explosions
+
+    func fireActiveWeapon() {
+        let weapon = player.weapon
+        player.fireCooldown = weapon.cooldown
+
+        let fwd = Vec2(x: cos(player.angle), y: sin(player.angle))
+        let right = Vec2(x: -sin(player.angle), y: cos(player.angle))
+        let inCar = player.vehicleID != nil
+        let origin = player.pos + fwd * (inCar ? 32.0 : 16.0)
+
+        switch weapon {
+        case .blaster:
+            let spread = Double.random(in: -0.05...0.05)
+            let ang = player.angle + spread
+            let dir = Vec2(x: cos(ang), y: sin(ang))
+            let speed = 780.0 + (inCar ? max(0, currentVehicle?.speed ?? 0) * 0.5 : 0)
+            projectiles.append(Projectile(kind: .blaster, pos: origin + (inCar ? right * Double.random(in: -8...8) : .zero), vel: dir * speed, heightZ: 8, velZ: 0, life: 0.72, fromPlayer: true, colorHex: "#3FF2FF"))
+            audio.play(.blaster)
+            spawnBurst(at: origin, colorHex: "#3FF2FF", count: 3)
+
+        case .rocket:
+            let speed = 560.0 + (inCar ? max(0, currentVehicle?.speed ?? 0) * 0.35 : 0)
+            projectiles.append(Projectile(kind: .rocket, pos: origin, vel: fwd * speed, heightZ: 10, velZ: 0, life: 1.45, fromPlayer: true, colorHex: "#FF5E9C"))
+            audio.play(.rocketLaunch)
+            screenShake = max(screenShake, 3.5)
+            spawnBurst(at: origin, colorHex: "#FFB45E", count: 6)
+
+        case .grenade:
+            let speed = 340.0 + (inCar ? max(0, currentVehicle?.speed ?? 0) * 0.55 : 0)
+            projectiles.append(Projectile(kind: .grenade, pos: origin, vel: fwd * speed, heightZ: 14, velZ: 165, life: 1.15, fromPlayer: true, colorHex: "#FFB45E"))
+            audio.play(.carDoor)
+        }
+    }
+
+    private func updateProjectiles(dt: Double) {
+        for idx in projectiles.indices.reversed() {
+            var pr = projectiles[idx]
+            pr.life -= dt
+
+            if pr.kind == .grenade {
+                pr.pos = pr.pos + pr.vel * dt
+                pr.vel = pr.vel * max(0, 1.0 - 1.2 * dt)
+                pr.heightZ += pr.velZ * dt
+                pr.velZ -= 420.0 * dt
+                if pr.heightZ < 0 {
+                    pr.heightZ = 0
+                    pr.velZ = abs(pr.velZ) * 0.45
+                    pr.vel = pr.vel * 0.72
+                }
+                if world.collidesWithBuilding(pos: pr.pos, radius: 6) != nil {
+                    pr.vel = pr.vel * -0.5
+                }
+                if pr.life <= 0 {
+                    triggerExplosion(at: pr.pos, radius: 138, damage: 115, fromPlayer: pr.fromPlayer)
+                    projectiles.remove(at: idx)
+                    continue
+                }
+                projectiles[idx] = pr
+                continue
+            }
+
+            // Blaster & Rocket straight flight
+            pr.pos = pr.pos + pr.vel * dt
+            if pr.kind == .rocket {
+                particles.append(Particle(pos: pr.pos, vel: Vec2(x: Double.random(in: -20...20), y: Double.random(in: -20...20)), colorHex: Bool.random() ? "#FFB45E" : "#E6F4FA", size: 5.5, life: 0.28, maxLife: 0.28))
+            }
+
+            // Building hit
+            if world.collidesWithBuilding(pos: pr.pos, radius: 6) != nil || pr.pos.x < 70 || pr.pos.x > CityWorld.oceanWaterX || pr.pos.y < 70 || pr.pos.y > CityWorld.height - 70 {
+                if pr.kind == .rocket {
+                    triggerExplosion(at: pr.pos, radius: 125, damage: 110, fromPlayer: pr.fromPlayer)
+                } else {
+                    spawnBurst(at: pr.pos, colorHex: "#3FF2FF", count: 5)
+                }
+                projectiles.remove(at: idx)
+                continue
+            }
+
+            // Vehicle hit
+            var hitSomething = false
+            for vIdx in vehicles.indices {
+                if pr.fromPlayer && vehicles[vIdx].id == player.vehicleID { continue }
+                if vehicles[vIdx].isWrecked { continue }
+                if pr.pos.distance(to: vehicles[vIdx].pos) < 28 {
+                    hitSomething = true
+                    if pr.kind == .rocket {
+                        triggerExplosion(at: pr.pos, radius: 128, damage: 120, fromPlayer: pr.fromPlayer)
+                    } else {
+                        damageVehicle(at: vIdx, amount: 24, impulse: pr.vel.normalized() * 80, byPlayer: pr.fromPlayer)
+                        spawnBurst(at: pr.pos, colorHex: "#3FF2FF", count: 6)
+                    }
+                    break
+                }
+            }
+            if hitSomething {
+                projectiles.remove(at: idx)
+                continue
+            }
+
+            // Street prop hit
+            for pIdx in streetProps.indices where streetProps[pIdx].intact {
+                if pr.pos.distance(to: streetProps[pIdx].pos) < 18 {
+                    smashProp(at: pIdx, impactVel: pr.vel.normalized() * 260)
+                    if pr.kind == .rocket {
+                        triggerExplosion(at: pr.pos, radius: 120, damage: 100, fromPlayer: pr.fromPlayer)
+                    }
+                    hitSomething = true
+                    break
+                }
+            }
+            if hitSomething || pr.life <= 0 {
+                if pr.kind == .rocket && pr.life <= 0 {
+                    triggerExplosion(at: pr.pos, radius: 115, damage: 90, fromPlayer: pr.fromPlayer)
+                }
+                projectiles.remove(at: idx)
+                continue
+            }
+
+            projectiles[idx] = pr
+        }
+    }
+
+    func triggerExplosion(at pos: Vec2, radius: Double, damage: Double, fromPlayer: Bool) {
+        explosions.append(ExplosionRing(pos: pos, radius: 14, maxRadius: radius, life: 0.44, maxLife: 0.44, colorHex: "#FFB45E"))
+        explosions.append(ExplosionRing(pos: pos, radius: 8, maxRadius: radius * 0.72, life: 0.34, maxLife: 0.34, colorHex: "#FF5E9C"))
+        screenShake = max(screenShake, 14.0)
+        audio.play(.explosion)
+
+        spawnBurst(at: pos, colorHex: "#FFB45E", count: 22)
+        spawnBurst(at: pos, colorHex: "#FF5E9C", count: 16)
+        spawnBurst(at: pos, colorHex: "#FFFFFF", count: 10)
+
+        // Blast vehicles in radius (chain reactions!)
+        for vIdx in vehicles.indices {
+            let delta = vehicles[vIdx].pos - pos
+            let d = delta.length
+            if d < radius && !vehicles[vIdx].isWrecked {
+                let falloff = 1.0 - (d / radius)
+                let push = delta.normalized() * (340.0 * falloff)
+                let dmg = damage * max(0.3, falloff)
+                // Gently reduce self-splash when firing close range
+                let applied = (vehicles[vIdx].id == player.vehicleID) ? dmg * 0.35 : dmg
+                damageVehicle(at: vIdx, amount: applied, impulse: push, byPlayer: fromPlayer)
+            }
+        }
+
+        // Blast player if on foot nearby
+        if player.vehicleID == nil {
+            let d = player.pos.distance(to: pos)
+            if d < radius * 0.8 {
+                let dmg = (1.0 - d / (radius * 0.8)) * 45.0
+                player.health = max(0, player.health - dmg)
+                if player.health <= 0 {
+                    triggerWasted()
+                }
+            }
+        }
+
+        // Blast all nearby street props
+        for pIdx in streetProps.indices where streetProps[pIdx].intact {
+            let delta = streetProps[pIdx].pos - pos
+            if delta.length < radius {
+                smashProp(at: pIdx, impactVel: delta.normalized() * 340)
+            }
+        }
+
+        // Scare pedestrians
+        for pedIdx in pedestrians.indices {
+            let delta = pedestrians[pedIdx].pos - pos
+            if delta.length < radius * 2.2 {
+                pedestrians[pedIdx].angle = atan2(delta.y, delta.x)
+                pedestrians[pedIdx].fleeTimer = 3.0
+            }
+        }
+    }
+
+    private func damageVehicle(at idx: Int, amount: Double, impulse: Vec2, byPlayer: Bool) {
+        guard vehicles.indices.contains(idx), !vehicles[idx].isWrecked else { return }
+        vehicles[idx].health = max(0, vehicles[idx].health - amount)
+        vehicles[idx].vel = vehicles[idx].vel + impulse
+        let isPlayerCar = vehicles[idx].id == player.vehicleID
+
+        if vehicles[idx].health <= 0 {
+            detonateVehicle(at: idx, byPlayer: byPlayer)
+        } else if vehicles[idx].health <= 28 && !vehicles[idx].isBurning {
+            igniteVehicle(&vehicles[idx], isPlayerCar: isPlayerCar)
+        }
+    }
+
+    private func igniteVehicle(_ v: inout Vehicle, isPlayerCar: Bool) {
+        v.isBurning = true
+        v.burnTimer = 2.1
+        if isPlayerCar {
+            showBanner(title: "ENGINE ON FIRE!", subtitle: "BAIL OUT NOW [F] BEFORE IT BLOWS!", accentHex: "#FF5A64", duration: 2.2)
+        }
+    }
+
+    private func detonateVehicle(at idx: Int, byPlayer: Bool) {
+        guard vehicles.indices.contains(idx), !vehicles[idx].isWrecked else { return }
+        let wasPlayerCar = vehicles[idx].id == player.vehicleID
+        let wasPolice = vehicles[idx].kind.isLawEnforcement || vehicles[idx].isPoliceAI
+        let pos = vehicles[idx].pos
+
+        vehicles[idx].isWrecked = true
+        vehicles[idx].isBurning = false
+        vehicles[idx].isPoliceAI = false
+        vehicles[idx].isTrafficAI = false
+        vehicles[idx].colorHex = "#242830"
+        vehicles[idx].speed = 0
+        vehicles[idx].vel = .zero
+        vehicles[idx].wreckTimer = 10.0
+
+        triggerExplosion(at: pos, radius: 132, damage: 95, fromPlayer: byPlayer)
+
+        if wasPlayerCar {
+            player.vehicleID = nil
+            player.health = 0
+            triggerWasted()
+            return
+        }
+
+        if byPlayer {
+            let baseCash = wasPolice ? 250 : 140
+            let earned = awardChaosBonus(baseCash: baseCash)
+            addWantedHeat(wasPolice ? 120 : 65, reason: wasPolice ? "VCPD TAKEDOWN!" : nil)
+            showBanner(
+                title: wasPolice ? "VCPD WRECKED! ×\(player.comboMultiplier)" : "CAR BOOM! ×\(player.comboMultiplier)",
+                subtitle: "+$\(earned) CHAOS BONUS",
+                accentHex: "#FF5E9C",
+                duration: 2.0
+            )
+            recordChaosMissionProgress(points: 2)
+        }
+    }
+
+    private func updateBurningAndWreckedVehicles(dt: Double) {
+        for idx in vehicles.indices.reversed() {
+            if vehicles[idx].isBurning && !vehicles[idx].isWrecked {
+                vehicles[idx].burnTimer -= dt
+                if Int(worldTime * 35) % 2 == 0 {
+                    particles.append(
+                        Particle(
+                            pos: vehicles[idx].pos + Vec2(x: Double.random(in: -10...10), y: Double.random(in: -10...10)),
+                            vel: Vec2(x: Double.random(in: -24...24), y: Double.random(in: -45 ... -12)),
+                            colorHex: Bool.random() ? "#FFB45E" : "#FF5A64",
+                            size: Double.random(in: 6...11),
+                            life: 0.42,
+                            maxLife: 0.42
+                        )
+                    )
+                }
+                if vehicles[idx].burnTimer <= 0 {
+                    detonateVehicle(at: idx, byPlayer: true)
+                }
+            } else if vehicles[idx].isWrecked {
+                vehicles[idx].wreckTimer -= dt
+                if vehicles[idx].wreckTimer <= 0 {
+                    vehicles.remove(at: idx)
+                }
+            }
+        }
+    }
+
+    private func updateExplosions(dt: Double) {
+        for idx in explosions.indices.reversed() {
+            explosions[idx].life -= dt
+            let progress = 1.0 - max(0, explosions[idx].life / max(0.01, explosions[idx].maxLife))
+            explosions[idx].radius = 12.0 + (explosions[idx].maxRadius - 12.0) * sqrt(progress)
+            if explosions[idx].life <= 0 {
+                explosions.remove(at: idx)
+            }
+        }
+    }
+
+    // MARK: - Destructible Street Props (Hydrants, Lamps, Umbrellas, Crates)
+
+    private func smashProp(at idx: Int, impactVel: Vec2) {
+        guard streetProps.indices.contains(idx), streetProps[idx].intact else { return }
+        streetProps[idx].intact = false
+        streetProps[idx].vel = impactVel * 1.1 + Vec2(x: Double.random(in: -40...40), y: Double.random(in: -40...40))
+        streetProps[idx].spin = Double.random(in: -11...11)
+
+        let prop = streetProps[idx]
+        switch prop.kind {
+        case .hydrant:
+            streetProps[idx].sprayTimer = 9.0
+            audio.play(.hydrantBurst)
+            spawnBurst(at: prop.pos, colorHex: "#3FF2FF", count: 16)
+            let earned = awardChaosBonus(baseCash: 55)
+            showBanner(title: "HYDRANT GEYSER! ×\(player.comboMultiplier)", subtitle: "+$\(earned)", accentHex: "#3FF2FF", duration: 1.5)
+        case .streetLamp:
+            audio.play(.crash)
+            spawnBurst(at: prop.pos, colorHex: "#FFB45E", count: 14)
+            _ = awardChaosBonus(baseCash: 60)
+        case .umbrella:
+            audio.play(.carDoor)
+            spawnBurst(at: prop.pos, colorHex: prop.colorHex, count: 10)
+            _ = awardChaosBonus(baseCash: 40)
+        case .neonCrate:
+            audio.play(.speedTrap)
+            spawnBurst(at: prop.pos, colorHex: "#FFB45E", count: 16)
+            let earned = awardChaosBonus(baseCash: 100)
+            showBanner(title: "STASH CRATE! +$\(earned)", subtitle: "COMBO ×\(player.comboMultiplier)", accentHex: "#FFB45E", duration: 1.5)
+        }
+        screenShake = max(screenShake, 3.0)
+        recordChaosMissionProgress(points: 1)
+    }
+
+    private func updateStreetProps(dt: Double) {
+        let playerVeh = currentVehicle
+        for idx in streetProps.indices {
+            var prop = streetProps[idx]
+
+            // Hydrant geyser fountain particles!
+            if !prop.intact && prop.kind == .hydrant && prop.sprayTimer > 0 {
+                prop.sprayTimer -= dt
+                if Int(worldTime * 60) % 2 == 0 {
+                    particles.append(
+                        Particle(
+                            pos: prop.pos,
+                            vel: Vec2(x: Double.random(in: -55...55), y: Double.random(in: -90...30)),
+                            colorHex: Bool.random() ? "#3FF2FF" : "#FFFFFF",
+                            size: Double.random(in: 4.5...8.5),
+                            life: 0.45,
+                            maxLife: 0.45
+                        )
+                    )
+                }
+            }
+
+            if prop.intact {
+                // Check player car collision
+                if let v = playerVeh, v.heightZ < 16 {
+                    let hitR: Double = prop.kind == .umbrella ? 28 : 22
+                    if v.pos.distance(to: prop.pos) < hitR && abs(v.speed) > 45 {
+                        smashProp(at: idx, impactVel: v.vel)
+                        continue
+                    }
+                }
+            } else if prop.vel.lengthSquared > 4.0 {
+                prop.pos = prop.pos + prop.vel * dt
+                prop.vel = prop.vel * max(0, 1.0 - 4.2 * dt)
+                prop.angle += prop.spin * dt
+                prop.spin *= max(0, 1.0 - 3.5 * dt)
+            }
+
+            streetProps[idx] = prop
+        }
+    }
+
+    private func awardChaosBonus(baseCash: Int) -> Int {
+        player.chaosCount += 1
+        player.comboMultiplier = min(8, player.comboMultiplier + 1)
+        player.comboTimer = 5.5
+        let earned = baseCash * player.comboMultiplier
+        player.cash += earned
+        player.score += earned
+        persistSave()
+        return earned
+    }
+
+    private func recordChaosMissionProgress(points: Int) {
+        if activeMission?.kind == .chaosRampage {
+            activeMission?.progressCount += points
+            if (activeMission?.progressCount ?? 0) >= (activeMission?.requiredCount ?? 8) {
+                completeActiveMission()
+            }
+        }
+    }
+
+    // MARK: - Enter / Exit / Respawn / Wasted / Busted
 
     func toggleEnterExitVehicle() {
         if let vid = player.vehicleID, let idx = vehicles.firstIndex(where: { $0.id == vid }) {
-            // Exit vehicle onto driver side
             let v = vehicles[idx]
             let side = Vec2(x: -sin(v.angle), y: cos(v.angle)) * -30.0
             var exitPos = v.pos + side
@@ -517,14 +1024,14 @@ final class ViceGameEngine {
             player.vehicleID = nil
             player.pos = exitPos
             vehicles[idx].isPlayerOwned = false
+            vehicles[idx].nitroActive = false
             vehicles[idx].vel = vehicles[idx].vel * 0.35
             vehicles[idx].speed *= 0.35
             audio.play(.carDoor)
         } else {
-            // Find nearest vehicle within 72px and hop in!
             var bestIdx: Int?
-            var bestDist = 72.0
-            for (idx, v) in vehicles.enumerated() {
+            var bestDist = 74.0
+            for (idx, v) in vehicles.enumerated() where !v.isWrecked {
                 let d = v.pos.distance(to: player.pos)
                 if d < bestDist {
                     bestDist = d
@@ -532,7 +1039,7 @@ final class ViceGameEngine {
                 }
             }
             if let idx = bestIdx {
-                let wasPolice = vehicles[idx].kind == .police
+                let wasLaw = vehicles[idx].kind.isLawEnforcement
                 let wasTraffic = vehicles[idx].isTrafficAI
                 vehicles[idx].isTrafficAI = false
                 vehicles[idx].isPoliceAI = false
@@ -540,9 +1047,9 @@ final class ViceGameEngine {
                 player.vehicleID = vehicles[idx].id
                 player.pos = vehicles[idx].pos
                 audio.play(.carDoor)
-                showBanner(title: vehicles[idx].kind.displayName, subtitle: "VICE FM 86.4 TUNED", accentHex: vehicles[idx].colorHex, duration: 1.8)
-                if wasPolice {
-                    addWantedHeat(130, reason: "STOLE VCPD CRUISER!")
+                showBanner(title: vehicles[idx].kind.displayName, subtitle: "\(radioStation.label) TUNED", accentHex: vehicles[idx].colorHex, duration: 1.8)
+                if wasLaw {
+                    addWantedHeat(130, reason: "HIJACKED VCPD UNIT!")
                 } else if wasTraffic {
                     addWantedHeat(45, reason: nil)
                 }
@@ -557,6 +1064,7 @@ final class ViceGameEngine {
             pos: Vec2(x: 1965, y: 1200),
             angle: -.pi / 2,
             colorHex: "#3FF2FF",
+            health: 100,
             isPlayerOwned: true
         )
         fresh.health = 100
@@ -564,20 +1072,34 @@ final class ViceGameEngine {
         player.vehicleID = fresh.id
         player.pos = fresh.pos
         player.health = 100
-        showBanner(title: "FRESH CONVERTIBLE", subtitle: "BACK ON OCEAN DRIVE", accentHex: "#3FF2FF", duration: 2.0)
+        player.nitro = 100
+        bustedProgress = 0
+        showBanner(title: "FRESH CONVERTIBLE", subtitle: "BACK ON OCEAN DRIVE · FULL NITRO", accentHex: "#3FF2FF", duration: 2.0)
     }
 
-    // MARK: - AI Traffic & Police Pursuit
+    private func triggerWasted() {
+        guard screenState == .playing else { return }
+        screenState = .wasted
+        audio.play(.wasted)
+        persistSave()
+    }
+
+    private func triggerBusted() {
+        guard screenState == .playing else { return }
+        screenState = .busted
+        audio.play(.wasted)
+        persistSave()
+    }
+
+    // MARK: - AI Traffic, Police Escalation & Chopper
 
     private func updateTraffic(dt: Double) {
         for idx in vehicles.indices {
-            if vehicles[idx].isPlayerOwned || !vehicles[idx].isTrafficAI { continue }
+            if vehicles[idx].isPlayerOwned || !vehicles[idx].isTrafficAI || vehicles[idx].isWrecked { continue }
             var v = vehicles[idx]
             if v.aiTurnCooldown > 0 { v.aiTurnCooldown -= dt }
 
             let fwd = Vec2(x: cos(v.angle), y: sin(v.angle))
-
-            // Brake gently if another car is directly ahead
             var targetSpd = v.aiTargetSpeed
             let probe = v.pos + fwd * 68.0
             for other in vehicles where other.id != v.id {
@@ -591,7 +1113,6 @@ final class ViceGameEngine {
             v.vel = fwd * v.speed
             var next = v.pos + v.vel * dt
 
-            // Wrap smoothly at road edges or turn at intersections
             if v.aiTurnCooldown <= 0 {
                 for rx in CityWorld.verticalRoadXs {
                     for ry in CityWorld.horizontalRoadYs {
@@ -608,7 +1129,6 @@ final class ViceGameEngine {
                 }
             }
 
-            // Keep inside road network bounds
             if next.x < 190 { v.angle = 0; next.x = 195 }
             if next.x > 2030 { v.angle = .pi; next.x = 2025 }
             if next.y < 190 { v.angle = .pi / 2; next.y = 195 }
@@ -627,32 +1147,50 @@ final class ViceGameEngine {
     private func updatePoliceAI(dt: Double) {
         let wanted = player.wantedLevel
 
-        // Spawn pursuing VCPD cruisers when Wanted >= 1
-        let activeCops = vehicles.filter { $0.isPoliceAI }.count
-        let desiredCops = min(4, wanted)
+        // Escalate units by Wanted Stars: ★1-2 Cruiser, ★3 Interceptor, ★4-5 SWAT Enforcer + Chopper!
+        let activeCops = vehicles.filter { $0.isPoliceAI && !$0.isWrecked }.count
+        let desiredCops = min(5, wanted + (wanted >= 3 ? 1 : 0))
         if wanted > 0 && activeCops < desiredCops {
             policeSpawnTimer -= dt
             if policeSpawnTimer <= 0 {
-                policeSpawnTimer = 4.0
+                policeSpawnTimer = 3.2
                 let spawnCandidates: [Vec2] = [
                     Vec2(x: 240, y: 800), Vec2(x: 820, y: 240),
-                    Vec2(x: 1400, y: 1920), Vec2(x: 1980, y: 240)
+                    Vec2(x: 1400, y: 1920), Vec2(x: 1980, y: 240), Vec2(x: 240, y: 1920)
                 ]
                 let pick = spawnCandidates.max(by: { $0.distance(to: player.pos) < $1.distance(to: player.pos) }) ?? Vec2(x: 820, y: 240)
                 let ang = atan2(player.pos.y - pick.y, player.pos.x - pick.x)
-                var cop = Vehicle(id: UUID(), kind: .police, pos: pick, angle: ang, colorHex: "#F2FAFF", isPoliceAI: true)
-                cop.speed = 180
+
+                let unitKind: VehicleKind
+                if wanted >= 4 && activeCops % 2 == 1 {
+                    unitKind = .swat
+                } else if wanted >= 3 {
+                    unitKind = .interceptor
+                } else {
+                    unitKind = .police
+                }
+
+                var cop = Vehicle(
+                    id: UUID(),
+                    kind: unitKind,
+                    pos: pick,
+                    angle: ang,
+                    colorHex: unitKind.defaultColorHex,
+                    health: unitKind.baseHealth,
+                    isPoliceAI: true
+                )
+                cop.speed = 210
                 vehicles.append(cop)
             }
         }
 
+        var pinnedByCop = false
         for idx in vehicles.indices {
-            guard vehicles[idx].isPoliceAI else { continue }
+            guard vehicles[idx].isPoliceAI && !vehicles[idx].isWrecked else { continue }
             var v = vehicles[idx]
-            v.sirenPhase += dt * 9.0
+            v.sirenPhase += dt * 9.5
 
             if wanted == 0 {
-                // Convert back to calm cruiser
                 v.isPoliceAI = false
                 v.isTrafficAI = true
                 v.aiTargetSpeed = 135
@@ -661,20 +1199,24 @@ final class ViceGameEngine {
             }
 
             let toPlayer = player.pos - v.pos
+            let dist = toPlayer.length
+            if dist < 52 && currentSpeedMPH < 16 {
+                pinnedByCop = true
+            }
+
             let desiredAngle = atan2(toPlayer.y, toPlayer.x)
             var diff = desiredAngle - v.angle
             while diff > .pi { diff -= 2 * .pi }
             while diff < -.pi { diff += 2 * .pi }
 
-            v.angle += max(-v.kind.turnRate * dt, min(v.kind.turnRate * dt, diff * 3.0 * dt))
-            let chaseMax = 290.0 + Double(wanted) * 42.0
-            v.speed = min(chaseMax, v.speed + 260.0 * dt)
+            v.angle += max(-v.kind.turnRate * dt, min(v.kind.turnRate * dt, diff * 3.1 * dt))
+            let chaseMax = min(v.kind.maxSpeed * 0.92, 295.0 + Double(wanted) * 44.0)
+            v.speed = min(chaseMax, v.speed + 275.0 * dt)
             v.vel = Vec2(x: cos(v.angle), y: sin(v.angle)) * v.speed
 
             let next = v.pos + v.vel * dt
             if world.collidesWithBuilding(pos: next, radius: 18) != nil {
-                // Steer around building corner
-                v.angle += (diff >= 0 ? 1.1 : -1.1) * dt * 2.5
+                v.angle += (diff >= 0 ? 1.15 : -1.15) * dt * 2.6
                 v.speed *= 0.72
             } else {
                 v.pos = Vec2(
@@ -684,6 +1226,39 @@ final class ViceGameEngine {
             }
             vehicles[idx] = v
         }
+
+        // Busted buildup if cops pin you down!
+        if wanted > 0 && pinnedByCop {
+            bustedProgress = min(1.0, bustedProgress + dt * 0.38)
+            if bustedProgress >= 1.0 {
+                triggerBusted()
+            }
+        } else {
+            bustedProgress = max(0.0, bustedProgress - dt * 0.55)
+        }
+    }
+
+    private func updateChopper(dt: Double) {
+        let shouldActive = player.wantedLevel >= 4
+        if shouldActive && !chopper.active {
+            chopper.active = true
+            chopper.pos = player.pos + Vec2(x: -420, y: -320)
+            showBanner(title: "VCPD CHOPPER INBOUND!", subtitle: "★\(player.wantedLevel) AIR SUPPORT · SEARCHLIGHT LOCKED", accentHex: "#FF5E9C", duration: 2.6)
+        } else if !shouldActive {
+            chopper.active = false
+            return
+        }
+
+        chopper.rotorAngle += dt * 24.0
+        // Orbit gracefully around the player from above
+        let orbitOffset = Vec2(x: cos(worldTime * 0.75) * 165.0, y: sin(worldTime * 0.75) * 135.0)
+        let desired = player.pos + orbitOffset
+        let delta = desired - chopper.pos
+        chopper.pos = chopper.pos + delta * min(1.0, 2.2 * dt)
+        chopper.angle = atan2(player.pos.y - chopper.pos.y, player.pos.x - chopper.pos.x)
+        // Smooth spotlight tracking
+        let spotTarget = player.pos + Vec2(x: sin(worldTime * 2.1) * 28.0, y: cos(worldTime * 1.9) * 28.0)
+        chopper.spotlightPos = chopper.spotlightPos + (spotTarget - chopper.spotlightPos) * min(1.0, 4.5 * dt)
     }
 
     private func resolveVehicleCollisions() {
@@ -693,20 +1268,34 @@ final class ViceGameEngine {
         for oIdx in vehicles.indices where oIdx != pIdx {
             let delta = vehicles[pIdx].pos - vehicles[oIdx].pos
             let dist = delta.length
-            let minDist = 36.0
+            let minDist = 37.0
             if dist > 0.01 && dist < minDist {
                 let push = delta.normalized() * ((minDist - dist) * 0.65)
                 vehicles[pIdx].pos = vehicles[pIdx].pos + push
-                vehicles[oIdx].pos = vehicles[oIdx].pos - push
+                if !vehicles[oIdx].isWrecked {
+                    vehicles[oIdx].pos = vehicles[oIdx].pos - push
+                }
 
                 let relSpd = (vehicles[pIdx].vel - vehicles[oIdx].vel).length
                 if relSpd > 110 {
-                    vehicles[pIdx].vel = vehicles[pIdx].vel * 0.72
-                    vehicles[oIdx].vel = vehicles[oIdx].vel + (delta.normalized() * -140)
-                    screenShake = max(screenShake, min(9.5, relSpd * 0.02))
+                    let nitroRam = vehicles[pIdx].nitroActive
+                    vehicles[pIdx].vel = vehicles[pIdx].vel * (nitroRam ? 0.86 : 0.72)
+                    screenShake = max(screenShake, min(11, relSpd * 0.022))
                     audio.play(.crash)
-                    spawnBurst(at: (vehicles[pIdx].pos + vehicles[oIdx].pos) * 0.5, colorHex: "#FFD15C", count: 8)
-                    if vehicles[oIdx].kind == .police || vehicles[oIdx].isPoliceAI {
+                    spawnBurst(at: (vehicles[pIdx].pos + vehicles[oIdx].pos) * 0.5, colorHex: "#FFD15C", count: 9)
+
+                    // Ramming deals heavy damage to enemy/traffic car (especially with Nitro!)
+                    let ramDmg = relSpd * (nitroRam ? 0.19 : 0.10)
+                    damageVehicle(at: oIdx, amount: ramDmg, impulse: delta.normalized() * (nitroRam ? -260 : -150), byPlayer: true)
+
+                    // Player car takes mild damage (less while boosting)
+                    let selfDmg = relSpd * (nitroRam ? 0.012 : 0.024)
+                    vehicles[pIdx].health = max(0, vehicles[pIdx].health - selfDmg)
+                    if vehicles[pIdx].health <= 25 && !vehicles[pIdx].isBurning {
+                        igniteVehicle(&vehicles[pIdx], isPlayerCar: true)
+                    }
+
+                    if vehicles[oIdx].kind.isLawEnforcement || vehicles[oIdx].isPoliceAI {
                         addWantedHeat(80, reason: "RAMMED VCPD!")
                     }
                 }
@@ -718,12 +1307,12 @@ final class ViceGameEngine {
         for idx in pedestrians.indices {
             var p = pedestrians[idx]
             let distToPlayer = p.pos.distance(to: player.pos)
-            if distToPlayer < 85 && currentSpeedMPH > 18 {
+            if distToPlayer < 95 && (currentSpeedMPH > 18 || player.fireCooldown > 0) {
                 let away = (p.pos - player.pos).normalized()
                 p.angle = atan2(away.y, away.x)
-                p.fleeTimer = 1.6
+                p.fleeTimer = 2.0
             }
-            let spd = p.fleeTimer > 0 ? p.walkSpeed * 2.3 : p.walkSpeed
+            let spd = p.fleeTimer > 0 ? p.walkSpeed * 2.5 : p.walkSpeed
             if p.fleeTimer > 0 { p.fleeTimer -= dt }
             let next = p.pos + Vec2(x: cos(p.angle), y: sin(p.angle)) * (spd * dt)
             if next.x < 180 || next.x > CityWorld.oceanWaterX - 30 || next.y < 180 || next.y > CityWorld.height - 180
@@ -732,7 +1321,7 @@ final class ViceGameEngine {
             } else {
                 p.pos = next
             }
-            p.stridePhase += dt * (p.fleeTimer > 0 ? 14 : 6.5)
+            p.stridePhase += dt * (p.fleeTimer > 0 ? 15 : 6.5)
             pedestrians[idx] = p
         }
     }
@@ -752,15 +1341,13 @@ final class ViceGameEngine {
             }
             if v.pos.distance(to: speedTraps[i].pos) < 58 && mph >= speedTraps[i].targetMPH {
                 speedTraps[i].cooldown = 12.0
-                player.cash += 350
-                player.score += 350
+                let earned = awardChaosBonus(baseCash: 350)
                 player.speedTrapsBeaten += 1
                 speedFlashAlpha = 0.65
                 audio.play(.speedTrap)
                 spawnBurst(at: v.pos, colorHex: "#3FF2FF", count: 16)
-                showBanner(title: "SPEED TRAP · \(mph) MPH!", subtitle: "\(speedTraps[i].name)  +$350", accentHex: "#3FF2FF", duration: 2.6)
+                showBanner(title: "SPEED TRAP · \(mph) MPH!", subtitle: "\(speedTraps[i].name)  +$\(earned)", accentHex: "#3FF2FF", duration: 2.6)
                 addWantedHeat(75, reason: nil)
-                persistSave()
 
                 if activeMission?.kind == .speedBlitz {
                     activeMission?.progressCount += 1
@@ -779,14 +1366,13 @@ final class ViceGameEngine {
             }
             if stuntRamps[i].rect.contains(CGPoint(x: v.pos.x, y: v.pos.y)) && v.heightZ <= 1.0 && mph >= 65 {
                 stuntRamps[i].cooldown = 5.0
-                vehicles[vIdx].velZ = min(230, 120 + Double(mph) * 0.9)
-                player.cash += 400
-                player.score += 450
+                vehicles[vIdx].velZ = min(245, 125 + Double(mph) * 0.95)
+                let earned = awardChaosBonus(baseCash: 400)
                 player.stuntsLanded += 1
+                player.nitro = min(100, player.nitro + 35)
                 audio.play(.stuntJump)
                 spawnBurst(at: v.pos, colorHex: "#FFB45E", count: 18)
-                showBanner(title: "INSANE STUNT JUMP!", subtitle: "\(stuntRamps[i].name)  +$400", accentHex: "#FFB45E", duration: 2.6)
-                persistSave()
+                showBanner(title: "INSANE STUNT JUMP!", subtitle: "\(stuntRamps[i].name)  +$\(earned) · +NITRO", accentHex: "#FFB45E", duration: 2.6)
 
                 if activeMission?.kind == .stuntRun {
                     completeActiveMission()
@@ -795,32 +1381,35 @@ final class ViceGameEngine {
         }
 
         // 3. Pay 'n' Spray Garage
-        if sprayCooldown <= 0 && CityWorld.sprayShopRect.contains(CGPoint(x: v.pos.x, y: v.pos.y)) && mph < 60 {
+        if sprayCooldown <= 0 && CityWorld.sprayShopRect.contains(CGPoint(x: v.pos.x, y: v.pos.y)) && mph < 65 {
             sprayCooldown = 8.0
             let pastels = ["#3FF2FF", "#FF5E9C", "#FFB45E", "#A78BFA", "#7CF5D4", "#FFD15C"]
             let freshColor = pastels.filter { $0 != v.colorHex }.randomElement() ?? "#3FF2FF"
             vehicles[vIdx].colorHex = freshColor
-            vehicles[vIdx].health = 100
+            vehicles[vIdx].health = vehicles[vIdx].kind.baseHealth
+            vehicles[vIdx].isBurning = false
             player.health = 100
+            player.nitro = 100
             let hadWanted = player.wantedLevel > 0
             player.wantedLevel = 0
             player.wantedHeat = 0
+            bustedProgress = 0
             if player.cash >= 250 { player.cash -= 250 }
             audio.play(.missionSuccess)
             spawnBurst(at: v.pos, colorHex: freshColor, count: 24)
             showBanner(
                 title: "PAY 'N' SPRAY COMPLETE",
-                subtitle: hadWanted ? "FRESH COAT · WANTED STARS CLEARED" : "FRESH 80s RESPRAY & REPAIR",
+                subtitle: hadWanted ? "FRESH COAT · WANTED STARS CLEARED · FULL NITRO" : "FRESH 80s RESPRAY, REPAIR & NITRO",
                 accentHex: freshColor,
                 duration: 2.6
             )
         }
     }
 
-    // MARK: - Mission System
+    // MARK: - Mission System (6 Rotating Sandbox Jobs)
 
     private func assignNextMission() {
-        let idx = missionIndex % 5
+        let idx = missionIndex % 6
         missionIndex += 1
         switch idx {
         case 0:
@@ -836,35 +1425,48 @@ final class ViceGameEngine {
             )
         case 1:
             activeMission = ActiveMission(
+                kind: .chaosRampage,
+                title: "OCEAN DRIVE RAMPAGE",
+                objective: "Smash props or blast cars (J) for 8 chaos points!",
+                targetPos: Vec2(x: 1980, y: 1080),
+                rewardCash: 1400,
+                timeRemaining: 70,
+                stage: 0,
+                secondaryTarget: nil,
+                progressCount: 0,
+                requiredCount: 8
+            )
+        case 2:
+            activeMission = ActiveMission(
                 kind: .vipTaxi,
                 title: "VIP BEACH RUN",
                 objective: "Pick up VIP at Coral Palms → rush to Atelier Club",
                 targetPos: Vec2(x: 1920, y: 520),
-                rewardCash: 900,
+                rewardCash: 950,
                 timeRemaining: 65,
                 stage: 0,
                 secondaryTarget: Vec2(x: 300, y: 980)
             )
-        case 2:
+        case 3:
             activeMission = ActiveMission(
                 kind: .speedBlitz,
-                title: "OCEAN DRIVE BLITZ",
+                title: "NITRO SPEED BLITZ",
                 objective: "Blast through 2 Speed Traps at 105+ MPH",
                 targetPos: Vec2(x: 1980, y: 1080),
-                rewardCash: 1000,
+                rewardCash: 1050,
                 timeRemaining: 75,
                 stage: 0,
                 secondaryTarget: nil,
                 progressCount: 0,
                 requiredCount: 2
             )
-        case 3:
+        case 4:
             activeMission = ActiveMission(
                 kind: .stuntRun,
                 title: "HARBOR STUNT SHOW",
                 objective: "Launch off any Stunt Ramp at 65+ MPH",
                 targetPos: Vec2(x: 1122, y: 1920),
-                rewardCash: 850,
+                rewardCash: 900,
                 timeRemaining: 60,
                 stage: 0,
                 secondaryTarget: nil
@@ -872,10 +1474,10 @@ final class ViceGameEngine {
         default:
             activeMission = ActiveMission(
                 kind: .hotDelivery,
-                title: "MIDNIGHT PACKAGE",
-                objective: "Deliver the synth cassette to Flamingo Plaza",
+                title: "MIDNIGHT CASSETTE",
+                objective: "Deliver the synth master tape to Flamingo Plaza",
                 targetPos: Vec2(x: 1110, y: 270),
-                rewardCash: 950,
+                rewardCash: 1000,
                 timeRemaining: 60,
                 stage: 0,
                 secondaryTarget: nil
@@ -892,7 +1494,7 @@ final class ViceGameEngine {
             return
         }
 
-        if m.kind != .speedBlitz && m.kind != .stuntRun {
+        if m.kind != .speedBlitz && m.kind != .stuntRun && m.kind != .chaosRampage {
             if player.pos.distance(to: m.targetPos) < 62 {
                 if m.stage == 0, let drop = m.secondaryTarget {
                     m.stage = 1
@@ -928,11 +1530,12 @@ final class ViceGameEngine {
 
     private func completeActiveMission() {
         guard let m = activeMission else { return }
-        let timeBonus = Int(max(0, m.timeRemaining) * 5)
+        let timeBonus = Int(max(0, m.timeRemaining) * 6)
         let totalReward = m.rewardCash + timeBonus
         player.cash += totalReward
         player.score += totalReward
         player.missionsCompleted += 1
+        player.nitro = 100
         audio.play(.missionSuccess)
         spawnBurst(at: player.pos, colorHex: "#2FD38F", count: 28)
         showBanner(title: "MISSION PASSED! +$\(totalReward)", subtitle: "\(m.title) · NEXT JOB ON RADAR", accentHex: "#2FD38F", duration: 3.2)
@@ -958,7 +1561,7 @@ final class ViceGameEngine {
     private func updateWantedSystem(dt: Double) {
         guard player.wantedLevel > 0 else { return }
         let nearestCopDist = vehicles
-            .filter { $0.isPoliceAI }
+            .filter { $0.isPoliceAI && !$0.isWrecked }
             .map { $0.pos.distance(to: player.pos) }
             .min() ?? 9999
 
@@ -969,9 +1572,9 @@ final class ViceGameEngine {
                 player.wantedHeat = Double(player.wantedLevel) * 90.0
                 player.wantedCooldown = 11.0
                 if player.wantedLevel == 0 {
-                    showBanner(title: "ESCAPED THE HEAT!", subtitle: "CLEAN COASTLINE · +$200", accentHex: "#3FF2FF", duration: 2.2)
-                    player.cash += 200
-                    player.score += 200
+                    showBanner(title: "ESCAPED THE HEAT!", subtitle: "CLEAN COASTLINE · +$250", accentHex: "#3FF2FF", duration: 2.2)
+                    player.cash += 250
+                    player.score += 250
                     persistSave()
                 }
             }
@@ -986,10 +1589,9 @@ final class ViceGameEngine {
         var target = player.pos
         var targetZoom = 1.0
         if let v = currentVehicle {
-            // Subtle look-ahead + high-speed camera pullback just like classic GTA!
-            target = v.pos + v.vel * 0.24
-            let speedFrac = min(1.0, abs(v.speed) / v.kind.maxSpeed)
-            targetZoom = 1.0 - speedFrac * 0.16
+            target = v.pos + v.vel * (v.nitroActive ? 0.28 : 0.24)
+            let speedFrac = min(1.3, abs(v.speed) / v.kind.maxSpeed)
+            targetZoom = 1.0 - speedFrac * 0.17
         }
         let smooth = min(1.0, 6.5 * dt)
         cameraPos = cameraPos + (target - cameraPos) * smooth
@@ -1006,18 +1608,18 @@ final class ViceGameEngine {
         }
     }
 
-    private func spawnBurst(at pos: Vec2, colorHex: String, count: Int) {
+    func spawnBurst(at pos: Vec2, colorHex: String, count: Int) {
         for _ in 0..<count {
             let ang = Double.random(in: 0..<(2 * .pi))
-            let spd = Double.random(in: 35...180)
+            let spd = Double.random(in: 35...205)
             particles.append(
                 Particle(
                     pos: pos,
                     vel: Vec2(x: cos(ang) * spd, y: sin(ang) * spd),
                     colorHex: colorHex,
-                    size: Double.random(in: 3.5...7.5),
-                    life: Double.random(in: 0.35...0.75),
-                    maxLife: 0.75
+                    size: Double.random(in: 3.5...8.0),
+                    life: Double.random(in: 0.35...0.78),
+                    maxLife: 0.78
                 )
             )
         }

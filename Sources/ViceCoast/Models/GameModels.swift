@@ -25,6 +25,123 @@ struct Vec2: Equatable, Sendable {
     static func * (a: Vec2, s: Double) -> Vec2 { Vec2(x: a.x * s, y: a.y * s) }
 }
 
+enum TimeOfDay: Int, CaseIterable, Sendable {
+    case sunny = 0
+    case sunset = 1
+    case neonNight = 2
+
+    var label: String {
+        switch self {
+        case .sunny: "SUNNY"
+        case .sunset: "SUNSET"
+        case .neonNight: "NEON NIGHT"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .sunny: "sun.max.fill"
+        case .sunset: "sunset.fill"
+        case .neonNight: "moon.stars.fill"
+        }
+    }
+
+    var tintHex: String {
+        switch self {
+        case .sunny: "#FFB45E"
+        case .sunset: "#FF5E9C"
+        case .neonNight: "#3FF2FF"
+        }
+    }
+
+    func next() -> TimeOfDay {
+        TimeOfDay(rawValue: (rawValue + 1) % Self.allCases.count) ?? .sunny
+    }
+}
+
+enum RadioStation: Int, CaseIterable, Sendable {
+    case viceFM = 1
+    case palmGroove = 2
+    case nightdrive = 3
+    case off = 0
+
+    var label: String {
+        switch self {
+        case .viceFM: "VICE FM 86.4"
+        case .palmGroove: "PALM GROOVE 98.1"
+        case .nightdrive: "NIGHTDRIVE 104.7"
+        case .off: "RADIO OFF"
+        }
+    }
+
+    var genreTag: String {
+        switch self {
+        case .viceFM: "80s OUTRUN SYNTHWAVE · 112 BPM"
+        case .palmGroove: "MIAMI BEACH DISCO-FUNK · 104 BPM"
+        case .nightdrive: "TURBO NEON DARKSYNTH · 126 BPM"
+        case .off: "ENGINE & CITY AUDIO ONLY"
+        }
+    }
+
+    var tintHex: String {
+        switch self {
+        case .viceFM: "#FF5E9C"
+        case .palmGroove: "#FFB45E"
+        case .nightdrive: "#A78BFA"
+        case .off: "#8899AA"
+        }
+    }
+
+    func next() -> RadioStation {
+        switch self {
+        case .viceFM: .palmGroove
+        case .palmGroove: .nightdrive
+        case .nightdrive: .off
+        case .off: .viceFM
+        }
+    }
+}
+
+enum WeaponKind: Int, CaseIterable, Sendable {
+    case blaster = 1
+    case rocket = 2
+    case grenade = 3
+
+    var label: String {
+        switch self {
+        case .blaster: "PLASMA SMG"
+        case .rocket: "NEON ROCKET"
+        case .grenade: "PULSE GRENADE"
+        }
+    }
+
+    var shortKey: String { "\(rawValue)" }
+
+    var accentHex: String {
+        switch self {
+        case .blaster: "#3FF2FF"
+        case .rocket: "#FF5E9C"
+        case .grenade: "#FFB45E"
+        }
+    }
+
+    var cooldown: Double {
+        switch self {
+        case .blaster: 0.14
+        case .rocket: 0.62
+        case .grenade: 0.55
+        }
+    }
+
+    func next() -> WeaponKind {
+        switch self {
+        case .blaster: .rocket
+        case .rocket: .grenade
+        case .grenade: .blaster
+        }
+    }
+}
+
 enum VehicleKind: String, CaseIterable, Sendable {
     case cheetah      // 80s wedge supercar
     case palmSpider   // open-top convertible
@@ -32,6 +149,8 @@ enum VehicleKind: String, CaseIterable, Sendable {
     case viceCab      // sunny yellow taxi
     case muscle       // classic amber cruiser
     case police       // VCPD patrol cruiser
+    case interceptor  // ★3+ high-speed VCPD pursuit supercar
+    case swat         // ★4+ armored VCPD Enforcer van
 
     var displayName: String {
         switch self {
@@ -41,6 +160,8 @@ enum VehicleKind: String, CaseIterable, Sendable {
         case .viceCab: "VICE CAB"
         case .muscle: "SUNSET GT"
         case .police: "VCPD CRUISER"
+        case .interceptor: "VCPD TURBO"
+        case .swat: "VCPD ENFORCER"
         }
     }
 
@@ -52,6 +173,8 @@ enum VehicleKind: String, CaseIterable, Sendable {
         case .viceCab: 28
         case .muscle: 30
         case .police: 28
+        case .interceptor: 28
+        case .swat: 34
         }
     }
 
@@ -63,39 +186,55 @@ enum VehicleKind: String, CaseIterable, Sendable {
         case .viceCab: 52
         case .muscle: 56
         case .police: 54
+        case .interceptor: 55
+        case .swat: 64
         }
     }
 
     var maxSpeed: Double {
         switch self {
-        case .cheetah: 560
-        case .palmSpider: 500
-        case .starlightGT: 535
-        case .viceCab: 430
-        case .muscle: 485
-        case .police: 525
+        case .cheetah: 565
+        case .palmSpider: 505
+        case .starlightGT: 540
+        case .viceCab: 435
+        case .muscle: 490
+        case .police: 530
+        case .interceptor: 580
+        case .swat: 455
         }
     }
 
     var acceleration: Double {
         switch self {
-        case .cheetah: 460
-        case .palmSpider: 430
-        case .starlightGT: 450
-        case .viceCab: 340
-        case .muscle: 400
-        case .police: 440
+        case .cheetah: 470
+        case .palmSpider: 435
+        case .starlightGT: 455
+        case .viceCab: 345
+        case .muscle: 405
+        case .police: 445
+        case .interceptor: 490
+        case .swat: 360
         }
     }
 
     var turnRate: Double {
         switch self {
-        case .cheetah: 3.1
-        case .palmSpider: 3.45
-        case .starlightGT: 3.25
+        case .cheetah: 3.15
+        case .palmSpider: 3.5
+        case .starlightGT: 3.3
         case .viceCab: 2.85
-        case .muscle: 2.75
-        case .police: 3.2
+        case .muscle: 2.8
+        case .police: 3.25
+        case .interceptor: 3.35
+        case .swat: 2.35
+        }
+    }
+
+    var baseHealth: Double {
+        switch self {
+        case .swat: 185
+        case .muscle, .police, .interceptor: 120
+        default: 100
         }
     }
 
@@ -103,14 +242,20 @@ enum VehicleKind: String, CaseIterable, Sendable {
         self == .palmSpider
     }
 
+    var isLawEnforcement: Bool {
+        self == .police || self == .interceptor || self == .swat
+    }
+
     var defaultColorHex: String {
         switch self {
-        case .cheetah: "#FF5E9C"     // flamingo pink
-        case .palmSpider: "#3FF2FF"  // holo turquoise
-        case .starlightGT: "#A78BFA" // sunset violet
-        case .viceCab: "#FFD15C"     // taxi yellow
-        case .muscle: "#FFB45E"      // studio lamp amber
-        case .police: "#F2FAFF"      // VCPD white
+        case .cheetah: "#FF5E9C"
+        case .palmSpider: "#3FF2FF"
+        case .starlightGT: "#A78BFA"
+        case .viceCab: "#FFD15C"
+        case .muscle: "#FFB45E"
+        case .police: "#F2FAFF"
+        case .interceptor: "#182235"
+        case .swat: "#1D2A3F"
         }
     }
 }
@@ -134,6 +279,11 @@ struct Vehicle: Identifiable, Sendable {
     var aiTurnCooldown: Double = 0
     var sirenPhase: Double = 0
     var drifting: Bool = false
+    var nitroActive: Bool = false
+    var isBurning: Bool = false
+    var burnTimer: Double = 0
+    var isWrecked: Bool = false
+    var wreckTimer: Double = 0
 }
 
 struct Pedestrian: Identifiable, Sendable {
@@ -145,6 +295,56 @@ struct Pedestrian: Identifiable, Sendable {
     var hairHex: String
     var stridePhase: Double
     var fleeTimer: Double = 0
+}
+
+enum StreetPropKind: Sendable {
+    case hydrant
+    case streetLamp
+    case umbrella
+    case neonCrate
+}
+
+struct StreetProp: Identifiable, Sendable {
+    let id: Int
+    let kind: StreetPropKind
+    var pos: Vec2
+    var vel: Vec2 = .zero
+    var angle: Double = 0
+    var spin: Double = 0
+    var intact: Bool = true
+    var sprayTimer: Double = 0 // hydrant water geyser duration
+    var colorHex: String
+    var stripeHex: String = "#FFFFFF"
+}
+
+struct Projectile: Identifiable, Sendable {
+    let id = UUID()
+    let kind: WeaponKind
+    var pos: Vec2
+    var vel: Vec2
+    var heightZ: Double = 8
+    var velZ: Double = 0
+    var life: Double
+    let fromPlayer: Bool
+    let colorHex: String
+}
+
+struct ExplosionRing: Identifiable, Sendable {
+    let id = UUID()
+    let pos: Vec2
+    var radius: Double
+    let maxRadius: Double
+    var life: Double
+    let maxLife: Double
+    let colorHex: String
+}
+
+struct PoliceChopper: Sendable {
+    var active: Bool = false
+    var pos: Vec2 = Vec2(x: 1980, y: 1100)
+    var angle: Double = 0
+    var rotorAngle: Double = 0
+    var spotlightPos: Vec2 = Vec2(x: 1980, y: 1100)
 }
 
 struct SkidMark: Sendable {
@@ -188,13 +388,6 @@ struct PalmTree: Identifiable, Sendable {
     let phase: Double
 }
 
-struct BeachUmbrella: Identifiable, Sendable {
-    let id: Int
-    let pos: Vec2
-    let colorHex: String
-    let stripeHex: String
-}
-
 struct SpeedTrap: Identifiable, Sendable {
     let id: String
     let name: String
@@ -218,6 +411,7 @@ enum MissionKind: Sendable {
     case speedBlitz
     case stuntRun
     case vipTaxi
+    case chaosRampage
 }
 
 struct ActiveMission: Sendable {
@@ -239,15 +433,21 @@ struct PlayerState: Sendable {
     var stridePhase: Double = 0
     var vehicleID: UUID?
     var health: Double = 100
+    var nitro: Double = 100 // 0...100 rechargeable turbo!
+    var weapon: WeaponKind = .blaster
+    var fireCooldown: Double = 0
     var cash: Int = 500
     var score: Int = 0
     var highScore: Int = 0
     var wantedLevel: Int = 0 // 0...5
     var wantedHeat: Double = 0 // 0...500
     var wantedCooldown: Double = 0
+    var comboMultiplier: Int = 1
+    var comboTimer: Double = 0
     var missionsCompleted: Int = 0
     var stuntsLanded: Int = 0
     var speedTrapsBeaten: Int = 0
+    var chaosCount: Int = 0
 }
 
 struct ViceSaveData: Codable, Sendable {
