@@ -1,0 +1,143 @@
+import CoreGraphics
+import Foundation
+
+/// Procedural 16-Bit Sunny Vice Beach City (2800 x 2200 world):
+/// - West: Downtown Plaza, Neon Marina, Pay 'n' Spray Garage, Boulevard Avenues
+/// - Center: Art Deco Hotel Row (Coral Palms, Flamingo Plaza, Starlight Club, Sunset Towers)
+/// - East: Ocean Drive, Palm-Lined Boardwalk, Golden Beach, and Turquoise Atlantic Surf
+struct CityWorld: Sendable {
+    static let width: Double = 2800
+    static let height: Double = 2200
+
+    // Road centerlines (each road is 128px wide -> 2 lanes + sidewalks)
+    static let roadWidth: Double = 128
+    static let verticalRoadXs: [Double] = [240, 820, 1400, 1980]
+    static let horizontalRoadYs: [Double] = [240, 800, 1360, 1920]
+
+    // Coastal geography (East side)
+    static let boardwalkX: Double = 2110
+    static let beachSandX: Double = 2180
+    static let oceanWaterX: Double = 2500
+
+    // Pay 'n' Spray Garage zone
+    static let sprayShopRect = CGRect(x: 340, y: 1470, width: 140, height: 110)
+
+    let buildings: [BuildingBlock]
+    let palms: [PalmTree]
+    let umbrellas: [BeachUmbrella]
+    let speedTraps: [SpeedTrap]
+    let stuntRamps: [StuntRamp]
+
+    static let shared = CityWorld()
+
+    init() {
+        // Art-deco pastel blocks carefully seated inside city blocks (between roads!)
+        // Block X spans:
+        // Col 0: 330 .. 730 (width 400)
+        // Col 1: 910 .. 1310 (width 400)
+        // Col 2: 1490 .. 1890 (width 400)
+        // Row Y spans:
+        // Row 0: 330 .. 710 (height 380)
+        // Row 1: 890 .. 1270 (height 380)
+        // Row 2: 1450 .. 1830 (height 380)
+        self.buildings = [
+            // Row 0 — North Vice
+            BuildingBlock(id: "b-bank", name: "VICE VAULT", rect: CGRect(x: 355, y: 355, width: 170, height: 150), height: 46, roofHex: "#2A344B", wallHex: "#1E2638", neonTrimHex: "#3FF2FF", hasPool: false),
+            BuildingBlock(id: "b-tower1", name: nil, rect: CGRect(x: 550, y: 355, width: 155, height: 325), height: 58, roofHex: "#F5C4A8", wallHex: "#C98D72", neonTrimHex: "#FF6EA8", hasPool: false),
+            BuildingBlock(id: "b-plaza", name: "FLAMINGO PLAZA", rect: CGRect(x: 940, y: 355, width: 340, height: 170), height: 42, roofHex: "#FF9EC4", wallHex: "#D16995", neonTrimHex: "#3FF2FF", hasPool: true),
+            BuildingBlock(id: "b-condo1", name: nil, rect: CGRect(x: 940, y: 550, width: 155, height: 135), height: 34, roofHex: "#B8F2E6", wallHex: "#77BFA3", neonTrimHex: "#FFB45E", hasPool: false),
+            BuildingBlock(id: "b-condo2", name: nil, rect: CGRect(x: 1120, y: 550, width: 160, height: 135), height: 38, roofHex: "#FFE1A8", wallHex: "#C9A165", neonTrimHex: "#FF5E9C", hasPool: false),
+            BuildingBlock(id: "b-coral", name: "CORAL PALMS", rect: CGRect(x: 1520, y: 355, width: 340, height: 325), height: 52, roofHex: "#FFB5A7", wallHex: "#D97B6C", neonTrimHex: "#3FF2FF", hasPool: true),
+
+            // Row 1 — Midtown & Neon Strip
+            BuildingBlock(id: "b-studio", name: "ATELIER CLUB", rect: CGRect(x: 355, y: 915, width: 345, height: 160), height: 44, roofHex: "#202A42", wallHex: "#151D30", neonTrimHex: "#3FF2FF", hasPool: false),
+            BuildingBlock(id: "b-arcade", name: "ARCADE 86", rect: CGRect(x: 355, y: 1100, width: 160, height: 145), height: 30, roofHex: "#CDB4DB", wallHex: "#8E73A3", neonTrimHex: "#FFB45E", hasPool: false),
+            BuildingBlock(id: "b-motel", name: nil, rect: CGRect(x: 540, y: 1100, width: 160, height: 145), height: 28, roofHex: "#9BF6FF", wallHex: "#5BAEC2", neonTrimHex: "#FF5E9C", hasPool: false),
+            BuildingBlock(id: "b-mid1", name: "STARLIGHT", rect: CGRect(x: 940, y: 915, width: 170, height: 330), height: 64, roofHex: "#FFD6A5", wallHex: "#CC9764", neonTrimHex: "#3FF2FF", hasPool: false),
+            BuildingBlock(id: "b-mid2", name: "PALM COURT", rect: CGRect(x: 1135, y: 915, width: 145, height: 330), height: 40, roofHex: "#A0E7E5", wallHex: "#5BA8A6", neonTrimHex: "#FF6EA8", hasPool: true),
+            BuildingBlock(id: "b-ocean1", name: "OCEAN VIEW", rect: CGRect(x: 1520, y: 915, width: 340, height: 160), height: 48, roofHex: "#FFCAD4", wallHex: "#CE8A98", neonTrimHex: "#FFB45E", hasPool: false),
+            BuildingBlock(id: "b-ocean2", name: "MALIBU SUITE", rect: CGRect(x: 1520, y: 1100, width: 340, height: 145), height: 44, roofHex: "#B5E2FA", wallHex: "#6DA7C7", neonTrimHex: "#3FF2FF", hasPool: true),
+
+            // Row 2 — South Harbor & Spray District (leave x:340..480, y:1470..1580 open for Pay 'n' Spray!)
+            BuildingBlock(id: "b-garage-wing", name: "AUTO LAB", rect: CGRect(x: 515, y: 1475, width: 185, height: 325), height: 32, roofHex: "#33415C", wallHex: "#202A3D", neonTrimHex: "#FFB45E", hasPool: false),
+            BuildingBlock(id: "b-south-pad", name: nil, rect: CGRect(x: 355, y: 1630, width: 135, height: 170), height: 28, roofHex: "#FDE2E4", wallHex: "#C99CA1", neonTrimHex: "#3FF2FF", hasPool: false),
+            BuildingBlock(id: "b-marina", name: "NEON MARINA", rect: CGRect(x: 940, y: 1475, width: 340, height: 165), height: 40, roofHex: "#90DBF4", wallHex: "#529CB5", neonTrimHex: "#FF5E9C", hasPool: true),
+            BuildingBlock(id: "b-docks", name: nil, rect: CGRect(x: 940, y: 1665, width: 340, height: 135), height: 34, roofHex: "#FBF8CC", wallHex: "#C4BF7A", neonTrimHex: "#3FF2FF", hasPool: false),
+            BuildingBlock(id: "b-sunset", name: "SUNSET TOWER", rect: CGRect(x: 1520, y: 1475, width: 340, height: 325), height: 56, roofHex: "#FFAFCC", wallHex: "#C77193", neonTrimHex: "#FFB45E", hasPool: true)
+        ]
+
+        // Swaying palm trees along Ocean Drive boardwalk, median strips & beach edge
+        var treeList: [PalmTree] = []
+        var tid = 0
+        for y in stride(from: 170.0, through: 2040.0, by: 130.0) {
+            treeList.append(PalmTree(id: tid, pos: Vec2(x: 2078, y: y), radius: 22, phase: Double(tid) * 0.7))
+            tid += 1
+            treeList.append(PalmTree(id: tid, pos: Vec2(x: 2215, y: y + 55), radius: 24, phase: Double(tid) * 1.1))
+            tid += 1
+        }
+        // Decorative boulevard palms on sidewalk corners
+        let cornerPalms: [(Double, Double)] = [
+            (325, 325), (725, 325), (905, 325), (1305, 325), (1485, 325), (1885, 325),
+            (325, 885), (725, 885), (905, 885), (1305, 885), (1485, 885), (1885, 885),
+            (325, 1445), (725, 1445), (905, 1445), (1305, 1445), (1485, 1445), (1885, 1445)
+        ]
+        for (px, py) in cornerPalms {
+            treeList.append(PalmTree(id: tid, pos: Vec2(x: px, y: py), radius: 18, phase: Double(tid) * 0.9))
+            tid += 1
+        }
+        self.palms = treeList
+
+        // Retro striped beach umbrellas along Golden Beach
+        let palette: [(String, String)] = [
+            ("#FF5E9C", "#FFF5FA"),
+            ("#3FF2FF", "#FFFFFF"),
+            ("#FFB45E", "#FFF8EE"),
+            ("#A78BFA", "#FFFFFF")
+        ]
+        var umbList: [BeachUmbrella] = []
+        for idx in 0..<14 {
+            let y = 260.0 + Double(idx) * 128.0
+            let x = 2310.0 + ((idx % 2 == 0) ? 18.0 : 72.0)
+            let p = palette[idx % palette.count]
+            umbList.append(BeachUmbrella(id: idx, pos: Vec2(x: x, y: y), colorHex: p.0, stripeHex: p.1))
+        }
+        self.umbrellas = umbList
+
+        // 4 Radar Speed Trap Gates along main avenues
+        self.speedTraps = [
+            SpeedTrap(id: "st-ocean", name: "OCEAN DRIVE RADAR", pos: Vec2(x: 1980, y: 1080), isVerticalRoad: true, targetMPH: 105),
+            SpeedTrap(id: "st-north", name: "SUNSET BLVD TRAP", pos: Vec2(x: 1110, y: 240), isVerticalRoad: false, targetMPH: 110),
+            SpeedTrap(id: "st-mid", name: "FLAMINGO STRAIGHT", pos: Vec2(x: 1110, y: 1360), isVerticalRoad: false, targetMPH: 105),
+            SpeedTrap(id: "st-west", name: "DOWNTOWN EXPRESS", pos: Vec2(x: 820, y: 1640), isVerticalRoad: true, targetMPH: 110)
+        ]
+
+        // 4 Launchable Stunt Ramps
+        self.stuntRamps = [
+            StuntRamp(id: "ramp-beach", name: "OCEAN PIER LAUNCH", rect: CGRect(x: 1948, y: 520, width: 64, height: 84), launchAngle: -.pi / 2),
+            StuntRamp(id: "ramp-mid", name: "MIDTOWN FLYOVER", rect: CGRect(x: 1368, y: 1050, width: 64, height: 84), launchAngle: .pi / 2),
+            StuntRamp(id: "ramp-south", name: "HARBOR JUMP", rect: CGRect(x: 1080, y: 1888, width: 84, height: 64), launchAngle: 0),
+            StuntRamp(id: "ramp-north", name: "PALM BOULEVARD", rect: CGRect(x: 500, y: 768, width: 84, height: 64), launchAngle: 0)
+        ]
+    }
+
+    func isOnRoad(_ pos: Vec2) -> Bool {
+        let half = Self.roadWidth / 2.0
+        for rx in Self.verticalRoadXs where abs(pos.x - rx) <= half {
+            if pos.y >= 160 && pos.y <= Self.height - 160 { return true }
+        }
+        for ry in Self.horizontalRoadYs where abs(pos.y - ry) <= half {
+            if pos.x >= 160 && pos.x <= 2050 { return true }
+        }
+        return false
+    }
+
+    func collidesWithBuilding(pos: Vec2, radius: Double) -> BuildingBlock? {
+        for b in buildings {
+            let expanded = b.rect.insetBy(dx: -radius, dy: -radius)
+            if expanded.contains(CGPoint(x: pos.x, y: pos.y)) {
+                return b
+            }
+        }
+        return nil
+    }
+}
