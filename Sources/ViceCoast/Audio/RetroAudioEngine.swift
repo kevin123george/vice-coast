@@ -20,6 +20,8 @@ final class RetroAudioEngine: @unchecked Sendable {
         case nitroIgnite
         case radioSwitch
         case wasted
+        case pickup
+        case driftBank
     }
 
     private struct SFXVoice {
@@ -333,6 +335,11 @@ final class RetroAudioEngine: @unchecked Sendable {
             case .wasted:
                 spawn(freq: 220, target: 65, amp: 0.28, decay: 0.99975)
                 spawn(freq: 164.81, target: 49, amp: 0.22, decay: 0.9998)
+            case .pickup:
+                spawn(freq: 660, target: 1320, amp: 0.16, decay: 0.9994)
+                spawn(freq: 990, target: 1980, amp: 0.11, decay: 0.99945)
+            case .driftBank:
+                spawn(freq: 440, target: 880, amp: 0.14, decay: 0.9994)
             }
         }
     }

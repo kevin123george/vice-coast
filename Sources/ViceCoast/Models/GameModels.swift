@@ -305,11 +305,36 @@ struct Vehicle: Identifiable, Sendable {
     var aiTurnCooldown: Double = 0
     var sirenPhase: Double = 0
     var drifting: Bool = false
+    var braking: Bool = false
     var nitroActive: Bool = false
     var isBurning: Bool = false
     var burnTimer: Double = 0
     var isWrecked: Bool = false
     var wreckTimer: Double = 0
+}
+
+enum PickupKind: Sendable {
+    case cash
+    case nitro
+    case repair
+    case astraTrophy
+}
+
+struct StreetPickup: Identifiable, Sendable {
+    let id: Int
+    let kind: PickupKind
+    let pos: Vec2
+    var respawnTimer: Double = 0 // 0 = available; >0 = respawning (trophies stay collected once!)
+    var collectedForever: Bool = false
+
+    var accentHex: String {
+        switch kind {
+        case .cash: "#2FD38F"
+        case .nitro: "#3FF2FF"
+        case .repair: "#FF5E9C"
+        case .astraTrophy: "#FFB45E"
+        }
+    }
 }
 
 struct Pedestrian: Identifiable, Sendable {
@@ -470,6 +495,8 @@ struct PlayerState: Sendable {
     var wantedCooldown: Double = 0
     var comboMultiplier: Int = 1
     var comboTimer: Double = 0
+    var activeDriftScore: Double = 0
+    var trophiesFound: Int = 0
     var missionsCompleted: Int = 0
     var stuntsLanded: Int = 0
     var speedTrapsBeaten: Int = 0

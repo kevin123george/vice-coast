@@ -35,15 +35,24 @@ enum ScreenshotExporter {
         engine.player.cash = 4850
         engine.player.wantedLevel = 2
         engine.player.comboMultiplier = 4
+        engine.player.trophiesFound = 3
+        engine.player.activeDriftScore = 185
         engine.player.nitro = 84
         engine.worldTime = 8.4
         if let pIdx = engine.vehicles.firstIndex(where: { $0.id == engine.player.vehicleID }) {
             engine.vehicles[pIdx].pos = Vec2(x: 1980, y: 1210)
             engine.vehicles[pIdx].angle = -.pi / 2 + 0.16
             engine.vehicles[pIdx].speed = 445
+            engine.vehicles[pIdx].steerVisual = 0.85
             engine.vehicles[pIdx].drifting = true
             engine.player.pos = engine.vehicles[pIdx].pos
             engine.player.angle = engine.vehicles[pIdx].angle
+        }
+        for i in 0..<12 {
+            let y1 = 1280.0 - Double(i) * 6.0
+            let x1 = 1966.0 + Double(i) * 1.1
+            engine.skidMarks.append(SkidMark(from: Vec2(x: x1, y: y1), to: Vec2(x: x1 + 1.1, y: y1 - 6), alpha: 0.5))
+            engine.skidMarks.append(SkidMark(from: Vec2(x: x1 + 18, y: y1), to: Vec2(x: x1 + 19.1, y: y1 - 6), alpha: 0.5))
         }
         engine.cameraPos = engine.player.pos
         engine.cameraYaw = -.pi / 2 + 0.04

@@ -25,6 +25,7 @@ struct CityWorld: Sendable {
     let buildings: [BuildingBlock]
     let palms: [PalmTree]
     let initialProps: [StreetProp]
+    let initialPickups: [StreetPickup]
     let speedTraps: [SpeedTrap]
     let stuntRamps: [StuntRamp]
 
@@ -135,6 +136,40 @@ struct CityWorld: Sendable {
         }
 
         self.initialProps = propList
+
+        // 24 Spinning 3D Street Pickups: Cash, Nitro Canisters, Repair Wrenches & 8 Golden Atelier Astra Trophies!
+        var pickups: [StreetPickup] = []
+        var pkid = 0
+        let cashSpots: [(Double, Double)] = [
+            (1980, 920), (1980, 1520), (1400, 560), (820, 1080), (1110, 800), (540, 1920)
+        ]
+        for (x, y) in cashSpots {
+            pickups.append(StreetPickup(id: pkid, kind: .cash, pos: Vec2(x: x, y: y)))
+            pkid += 1
+        }
+        let nitroSpots: [(Double, Double)] = [
+            (1980, 1290), (1980, 620), (1400, 960), (1110, 240), (820, 1480), (540, 800)
+        ]
+        for (x, y) in nitroSpots {
+            pickups.append(StreetPickup(id: pkid, kind: .nitro, pos: Vec2(x: x, y: y)))
+            pkid += 1
+        }
+        let repairSpots: [(Double, Double)] = [
+            (1980, 1740), (820, 520), (1400, 1620), (240, 1120)
+        ]
+        for (x, y) in repairSpots {
+            pickups.append(StreetPickup(id: pkid, kind: .repair, pos: Vec2(x: x, y: y)))
+            pkid += 1
+        }
+        let trophySpots: [(Double, Double)] = [
+            (2150, 420), (2150, 1860), (440, 290), (1110, 540),
+            (1900, 1040), (335, 1140), (1110, 1650), (2360, 1080)
+        ]
+        for (x, y) in trophySpots {
+            pickups.append(StreetPickup(id: pkid, kind: .astraTrophy, pos: Vec2(x: x, y: y)))
+            pkid += 1
+        }
+        self.initialPickups = pickups
 
         // 4 Radar Speed Trap Gates along main avenues
         self.speedTraps = [

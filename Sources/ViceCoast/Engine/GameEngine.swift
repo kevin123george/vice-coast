@@ -36,6 +36,7 @@ final class ViceGameEngine {
     var vehicles: [Vehicle] = []
     var pedestrians: [Pedestrian] = []
     var streetProps: [StreetProp] = []
+    var pickups: [StreetPickup] = []
     var projectiles: [Projectile] = []
     var explosions: [ExplosionRing] = []
     var chopper = PoliceChopper()
@@ -168,6 +169,7 @@ final class ViceGameEngine {
         projectiles.removeAll()
         explosions.removeAll()
         streetProps = world.initialProps
+        pickups = world.initialPickups
         speedTraps = world.speedTraps
         stuntRamps = world.stuntRamps
         chopper = PoliceChopper()
@@ -315,6 +317,9 @@ final class ViceGameEngine {
             case 15: // R -> Respawn fresh car
                 respawnPlayerCar()
                 return true
+            case 5: // G -> Instant Car Spawner / Cycle through all 8 3D rides!
+                cyclePlayerCar()
+                return true
             case 18: // 1 -> Plasma SMG
                 selectWeapon(.blaster)
                 return true
@@ -431,6 +436,7 @@ final class ViceGameEngine {
         resolveVehicleCollisions()
         updateBurningAndWreckedVehicles(dt: dt)
         updateStreetProps(dt: dt)
+        updatePickups(dt: dt)
         updateProjectiles(dt: dt)
         updateExplosions(dt: dt)
         updatePedestrians(dt: dt)
@@ -492,6 +498,7 @@ final class ViceGameEngine {
 
         let steer = rightInput - leftInput
         v.steerVisual = steer
+        v.braking = brakeInput > 0 || handbrake
 
         let forward = Vec2(x: cos(v.angle), y: sin(v.angle))
         let rightVec = Vec2(x: -sin(v.angle), y: cos(v.angle))
@@ -603,8 +610,11 @@ final class ViceGameEngine {
             }
         }
 
-        // Tire skid marks & smoke when drifting
+        // Tire skid marks, smoke & live Drift Cash banking!
         if v.drifting && v.heightZ <= 1.0 {
+            if abs(v.speed) > 150 {
+                player.activeDriftScore += abs(v.speed) * 0.42 * dt
+            }
             let rearOffset = newForward * (-v.kind.length * 0.34)
             let tireHalf = newRight * (v.kind.width * 0.36)
             skidMarks.append(SkidMark(from: oldPos + rearOffset + tireHalf, to: nextPos + rearOffset + tireHalf, alpha: 0.44))
@@ -623,6 +633,19 @@ final class ViceGameEngine {
                         maxLife: 0.45
                     )
                 )
+            }
+        } else if player.activeDriftScore > 0 {
+            let banked = Int(player.activeDriftScore.rounded())
+            player.activeDriftScore = 0
+            if banked >= 45 {
+                let payout = banked * player.comboMultiplier
+                player.cash += payout
+                player.score += payout
+                player.comboMultiplier = min(8, player.comboMultiplier + 1)
+                player.comboTimer = 5.5
+                audio.play(.driftBank)
+                showBanner(title: "SLICK DRIFT! +$\(payout)", subtitle: "COMBO ×\(player.comboMultiplier) · NITRO CHARGED", accentHex: "#FF5E9C", duration: 1.8)
+                persistSave()
             }
         }
 
@@ -1028,6 +1051,88 @@ final class ViceGameEngine {
                 completeActiveMission()
             }
         }
+    }
+
+    private func updatePickups(dt: Double) {
+        for idx in pickups.indices {
+            if pickups[idx].collectedForever { continue }
+            if pickups[idx].respawnTimer > 0 {
+                pickups[idx].respawnTimer = max(0, pickups[idx].respawnTimer - dt)
+                continue
+            }
+            if player.pos.distance(to: pickups[idx].pos) < 48 {
+                let p = pickups[idx]
+                audio.play(.pickup)
+                spawnBurst(at: p.pos, colorHex: p.accentHex, count: 16)
+                switch p.kind {
+                case .cash:
+                    let earned = 250 * player.comboMultiplier
+                    player.cash += earned
+                    player.score += earned
+                    pickups[idx].respawnTimer = 22.0
+                    showBanner(title: "CASH STASH! +$\(earned)", subtitle: "VICE COAST STREET BONUS", accentHex: "#2FD38F", duration: 1.6)
+                case .nitro:
+                    player.nitro = 100
+                    pickups[idx].respawnTimer = 18.0
+                    showBanner(title: "FULL N2O TURBO!", subtitle: "HOLD SHIFT TO BLAST OFF", accentHex: "#3FF2FF", duration: 1.6)
+                case .repair:
+                    player.health = 100
+                    if let vid = player.vehicleID, let vIdx = vehicles.firstIndex(where: { $0.id == vid }) {
+                        vehicles[vIdx].health = vehicles[vIdx].kind.baseHealth
+                        vehicles[vIdx].isBurning = false
+                    }
+                    pickups[idx].respawnTimer = 24.0
+                    showBanner(title: "INSTANT REPAIR!", subtitle: "CHASSIS & HEALTH 100%", accentHex: "#FF5E9C", duration: 1.6)
+                case .astraTrophy:
+                    pickups[idx].collectedForever = true
+                    player.trophiesFound += 1
+                    player.cash += 1000
+                    player.score += 1200
+                    player.nitro = 100
+                    showBanner(title: "ATELIER ASTRA TROPHY \(player.trophiesFound)/8!", subtitle: "+$1,000 HIDDEN PACKAGE FOUND", accentHex: "#FFB45E", duration: 2.6)
+                }
+                persistSave()
+            }
+        }
+    }
+
+    func cyclePlayerCar() {
+        let allKinds = VehicleKind.allCases
+        let currentKind = currentVehicle?.kind
+        let nextIdx: Int
+        if let cur = currentKind, let idx = allKinds.firstIndex(of: cur) {
+            nextIdx = (idx + 1) % allKinds.count
+        } else {
+            nextIdx = 0
+        }
+        let nextKind = allKinds[nextIdx]
+        let pos = player.pos
+        let ang = player.angle
+        let vel = currentVehicle?.vel ?? .zero
+        let spd = currentVehicle?.speed ?? 0
+
+        if let vid = player.vehicleID, let oldIdx = vehicles.firstIndex(where: { $0.id == vid }) {
+            vehicles.remove(at: oldIdx)
+        }
+
+        var ride = Vehicle(
+            id: UUID(),
+            kind: nextKind,
+            pos: pos,
+            vel: vel,
+            angle: ang,
+            speed: spd,
+            colorHex: nextKind.defaultColorHex,
+            health: nextKind.baseHealth,
+            isPlayerOwned: true
+        )
+        ride.health = nextKind.baseHealth
+        vehicles.append(ride)
+        player.vehicleID = ride.id
+        player.nitro = 100
+        audio.play(.carDoor)
+        spawnBurst(at: pos, colorHex: nextKind.defaultColorHex, count: 14)
+        showBanner(title: nextKind.displayName, subtitle: "QUICK GARAGE [G] · FULL NITRO", accentHex: nextKind.defaultColorHex, duration: 1.8)
     }
 
     // MARK: - Enter / Exit / Respawn / Wasted / Busted

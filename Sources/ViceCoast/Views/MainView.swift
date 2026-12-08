@@ -28,6 +28,12 @@ struct MainView: View {
                     .allowsHitTesting(false)
             }
 
+            // Arcade Radial Speed Lines during Nitro Turbo or 125+ MPH!
+            if engine.screenState == .playing && (engine.currentVehicle?.nitroActive == true || engine.currentSpeedMPH >= 125) {
+                NitroSpeedLinesOverlay(time: engine.worldTime, intense: engine.currentVehicle?.nitroActive == true)
+                    .allowsHitTesting(false)
+            }
+
             // 2. Optional Retro CRT Scanline Filter
             if engine.crtScanlines {
                 CRTScanlineOverlay()
@@ -114,9 +120,17 @@ struct MainView: View {
                         let hp = engine.currentVehicle?.health ?? engine.player.health
                         hudMeterBar(label: "HP", ratio: hp / max(1, hpMax), colors: [Color(hex: "#FF5E9C"), Color(hex: "#FFB45E")])
                         hudMeterBar(label: "N2O", ratio: engine.player.nitro / 100.0, colors: [Color(hex: "#3FF2FF"), Color(hex: "#A78BFA")])
+                        if engine.player.trophiesFound > 0 {
+                            Text("★ \(engine.player.trophiesFound)/8")
+                                .font(.system(size: 10.5, weight: .black, design: .monospaced))
+                                .foregroundStyle(Color(hex: "#FFB45E"))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Color(hex: "#FFB45E").opacity(0.16)))
+                        }
                     }
 
-                    // Compact Arcade Weapon Selector (1 / 2 / 3)
+                    // Compact Arcade Weapon Selector (1 / 2 / 3) + Quick Garage [G]
                     HStack(spacing: 5) {
                         ForEach(WeaponKind.allCases, id: \.self) { w in
                             let selected = engine.player.weapon == w
@@ -146,6 +160,25 @@ struct MainView: View {
                             }
                             .buttonStyle(.plain)
                         }
+
+                        Button {
+                            engine.cyclePlayerCar()
+                        } label: {
+                            HStack(spacing: 3) {
+                                Text("G")
+                                    .font(.system(size: 8.5, weight: .black, design: .monospaced))
+                                    .foregroundStyle(Color(hex: "#070B12"))
+                                    .frame(width: 13, height: 13)
+                                    .background(RoundedRectangle(cornerRadius: 3).fill(Color(hex: "#FFB45E")))
+                                Text("CAR")
+                                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(Color(hex: "#FFB45E"))
+                            }
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 3)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Color(hex: "#FFB45E").opacity(0.14)))
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 13)
@@ -309,7 +342,7 @@ struct MainView: View {
                                     .font(.system(size: 10, weight: .black, design: .monospaced))
                                     .foregroundStyle(Color(hex: "#3FF2FF"))
                             } else if engine.currentVehicle?.drifting == true {
-                                Text("DRIFT!")
+                                Text(engine.player.activeDriftScore >= 15 ? "DRIFT +\(formatCash(Int(engine.player.activeDriftScore)))" : "DRIFT!")
                                     .font(.system(size: 10, weight: .black, design: .monospaced))
                                     .foregroundStyle(Color(hex: "#FF5E9C"))
                             } else if (engine.currentVehicle?.heightZ ?? 0) > 6 {
@@ -338,7 +371,7 @@ struct MainView: View {
                         controlChip("Shift", "Nitro")
                         controlChip("Space", "Drift")
                         controlChip("J", "Fire")
-                        controlChip("F", "Car")
+                        controlChip("G", "Swap Car")
                         controlChip("V", "Cam")
                         controlChip("N", "Night")
                         controlChip("M", "Radio")
@@ -654,6 +687,11 @@ private struct ViceRadarMinimap: View {
             let sp = CGPoint(x: CityWorld.sprayShopRect.midX * sx, y: CityWorld.sprayShopRect.midY * sy)
             ctx.fill(Path(ellipseIn: CGRect(x: sp.x - 3.5, y: sp.y - 3.5, width: 7, height: 7)), with: .color(Color(hex: "#FFB45E")))
 
+            for pk in engine.pickups where pk.kind == .astraTrophy && !pk.collectedForever {
+                let p = CGPoint(x: pk.pos.x * sx, y: pk.pos.y * sy)
+                ctx.fill(Path(ellipseIn: CGRect(x: p.x - 1.8, y: p.y - 1.8, width: 3.6, height: 3.6)), with: .color(Color(hex: "#FFB45E")))
+            }
+
             for t in engine.speedTraps {
                 let p = CGPoint(x: t.pos.x * sx, y: t.pos.y * sy)
                 ctx.fill(Path(CGRect(x: p.x - 2, y: p.y - 2, width: 4, height: 4)), with: .color(Color(hex: "#FF5E9C")))
@@ -698,6 +736,30 @@ private struct ViceRadarMinimap: View {
 }
 
 // MARK: - Subtle Retro CRT Scanlines
+
+private struct NitroSpeedLinesOverlay: View {
+    let time: Double
+    let intense: Bool
+
+    var body: some View {
+        Canvas { ctx, size in
+            let cx = size.width * 0.5
+            let cy = size.height * 0.5
+            let maxR = hypot(cx, cy)
+            let count = intense ? 28 : 16
+            let col = intense ? Color(hex: "#3FF2FF") : Color.white
+            for i in 0..<count {
+                let ang = (Double(i) / Double(count)) * 2.0 * .pi + sin(time * 8.0 + Double(i)) * 0.03
+                let inner = maxR * (intense ? 0.66 : 0.78) + sin(time * 24.0 + Double(i) * 1.7) * 18.0
+                var p = Path()
+                p.move(to: CGPoint(x: cx + cos(ang) * inner, y: cy + sin(ang) * inner))
+                p.addLine(to: CGPoint(x: cx + cos(ang) * (maxR + 10), y: cy + sin(ang) * (maxR + 10)))
+                ctx.stroke(p, with: .color(col.opacity(intense ? 0.22 : 0.11)), lineWidth: intense ? 1.8 : 1.1)
+            }
+        }
+        .ignoresSafeArea()
+    }
+}
 
 private struct CRTScanlineOverlay: View {
     var body: some View {
