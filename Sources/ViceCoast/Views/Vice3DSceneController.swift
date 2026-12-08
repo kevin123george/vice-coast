@@ -1222,11 +1222,11 @@ final class Vice3DSceneController {
         let shakeY = engine.screenShake > 0.1 ? CGFloat(Double.random(in: -engine.screenShake...engine.screenShake)) * 0.08 : 0
 
         if engine.screenState == .title {
-            // Sweeping low-altitude coastal helicopter vista down Ocean Drive overlooking palm trees, skyscrapers & turquoise ocean!
+            // Sweeping street-level coastal cruise down Ocean Drive between skyscrapers, palms & Outrun sun!
             let zPos = CGFloat(1320.0 + sin(engine.worldTime * 0.18) * 320.0) * s
-            cameraNode.position = SCNVector3(CGFloat(2100.0) * s, 26.0, zPos)
-            cameraNode.look(at: SCNVector3(CGFloat(1920.0) * s, 8.5, zPos - 72.0))
-            cameraNode.camera?.fieldOfView = 58
+            cameraNode.position = SCNVector3(CGFloat(2015.0) * s, 9.5, zPos)
+            cameraNode.look(at: SCNVector3(CGFloat(1970.0) * s, 6.0, zPos - 75.0))
+            cameraNode.camera?.fieldOfView = 62
             return
         }
 
@@ -1240,28 +1240,30 @@ final class Vice3DSceneController {
 
         switch engine.cameraMode {
         case .chase3D:
-            // Classic GTA Vice City Third-Person 3D Chase Camera!
-            let dist: CGFloat = 29.0 + nitroBoost * 4.5
-            let height: CGFloat = 13.5 + targetHeight * 0.55
+            // True GTA Vice City Street-Level Behind-the-Car 3D Chase Camera!
+            let dist: CGFloat = (engine.player.vehicleID != nil ? 17.5 : 12.5) + nitroBoost * 3.2
+            let height: CGFloat = (engine.player.vehicleID != nil ? 5.8 : 4.6) + targetHeight * 0.55
             cameraNode.position = SCNVector3(px - fwdX * dist + shakeX, height + shakeY, pz - fwdZ * dist)
-            cameraNode.look(at: SCNVector3(px + fwdX * 18.0, 2.8 + targetHeight * 0.65, pz + fwdZ * 18.0))
-            cameraNode.camera?.fieldOfView = 58 + nitroBoost * 8.0
+            cameraNode.look(at: SCNVector3(px + fwdX * 32.0, 3.6 + targetHeight * 0.65, pz + fwdZ * 32.0))
+            cameraNode.camera?.fieldOfView = 64 + nitroBoost * 8.0
 
-        case .lowAction3D:
-            // Dramatic Close Low-Angle Arcade Drift Cam!
-            let dist: CGFloat = 19.5 + nitroBoost * 3.0
-            let height: CGFloat = 7.4 + targetHeight * 0.5
+        case .hood3D:
+            // First-Person Windshield / Hood Street-Level 3D Camera!
+            let fwdOff: CGFloat = engine.player.vehicleID != nil ? 1.8 : 0.8
+            let eyeY: CGFloat = (engine.player.vehicleID != nil ? 3.5 : 3.9) + targetHeight
+            let carFwdX = CGFloat(cos(engine.player.angle))
+            let carFwdZ = CGFloat(sin(engine.player.angle))
+            cameraNode.position = SCNVector3(px + carFwdX * fwdOff + shakeX * 0.4, eyeY + shakeY * 0.4, pz + carFwdZ * fwdOff)
+            cameraNode.look(at: SCNVector3(px + carFwdX * 55.0, eyeY - 0.5, pz + carFwdZ * 55.0))
+            cameraNode.camera?.fieldOfView = 72 + nitroBoost * 9.0
+
+        case .wideChase3D:
+            // Cinematic Wide Third-Person 3D Chase Camera!
+            let dist: CGFloat = 24.5 + nitroBoost * 4.0
+            let height: CGFloat = 8.4 + targetHeight * 0.55
             cameraNode.position = SCNVector3(px - fwdX * dist + shakeX, height + shakeY, pz - fwdZ * dist)
-            cameraNode.look(at: SCNVector3(px + fwdX * 22.0, 2.4 + targetHeight * 0.7, pz + fwdZ * 22.0))
-            cameraNode.camera?.fieldOfView = 66 + nitroBoost * 8.0
-
-        case .overhead3D:
-            // Classic High-Angled 3D GTA Retro View!
-            let camX = CGFloat(engine.cameraPos.x) * s
-            let camZ = CGFloat(engine.cameraPos.y) * s
-            cameraNode.position = SCNVector3(camX + shakeX, 74.0 + shakeY, camZ + 28.0)
-            cameraNode.look(at: SCNVector3(camX, 1.5, camZ - 6.0))
-            cameraNode.camera?.fieldOfView = 50
+            cameraNode.look(at: SCNVector3(px + fwdX * 28.0, 3.4 + targetHeight * 0.65, pz + fwdZ * 28.0))
+            cameraNode.camera?.fieldOfView = 62 + nitroBoost * 7.0
         }
     }
 

@@ -8,10 +8,10 @@
 
 ## What's in v3.0 — Retro 3D Edition
 - **Real Low-Poly 3D Vice Beach City (Metal `SceneKit`)**: Cruise palm-lined 3D Ocean Drive past towering pastel Art-Deco skyscrapers with procedural pixel-art window facades, glowing rooftop neon signs & pools, angled 3D wedge stunt ramps, neon speed trap arches, and an interactive **Pay 'n' Spray** garage bay against a shimmering turquoise Atlantic and giant 80s Outrun horizon sun.
-- **3 Switchable 3D Cameras (`V`)**:
-  - `3D CHASE` — Classic GTA Vice City third-person behind-the-car chase camera
-  - `3D DRIFT` — Low-angle dramatic street racing & Nitro cam
-  - `3D RETRO` — High-angle 3D overhead classic GTA view
+- **3 Street-Level 3D Cameras (`V`)**:
+  - `3D CHASE` — Street-level GTA Vice City third-person behind-the-bumper chase camera
+  - `3D HOOD` — First-person windshield / hood street racing cam
+  - `3D WIDE` — Cinematic wide third-person 3D chase cam
 - **Dynamic Sunny / Sunset / Neon Night Mode (`N`)**: Blazing emissive skyscraper windows & neon roof collars, glowing streetlamp pools, 3D headlight beams, and wet-asphalt VCPD siren glow.
 - **3 Procedural 80s Radio Stations (`M` / `Tab`)**: `VICE FM 86.4` (112 BPM Outrun), `PALM GROOVE 98.1` (104 BPM Miami Disco-Funk), and `NIGHTDRIVE 104.7` (126 BPM Darksynth).
 - **8 Sculpted Low-Poly 3D Vehicles + Nitro Turbo (`Shift`)**: Palm Spider open-top convertible, Cheetah '86 wedge supercar, Starlight GT, Vice Cab, Sunset GT, VCPD Cruiser, VCPD Turbo Interceptor, and armored VCPD Enforcer SWAT van — with twin cyan 3D afterburner flame cones and drift-recharged `N2O`.

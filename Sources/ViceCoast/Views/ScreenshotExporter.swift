@@ -67,7 +67,7 @@ enum ScreenshotExporter {
         // 3. 3D NEON NIGHT OVERDRIVE: Glowing Neon Skyscrapers, Outrun Sun, Car Headlights, Nitro Afterburners, Rocket Explosion & VCPD Chopper Spotlight!
         engine.timeOfDay = .neonNight
         engine.radioStation = .nightdrive
-        engine.cameraMode = .lowAction3D
+        engine.cameraMode = .chase3D
         engine.player.weapon = .rocket
         engine.player.wantedLevel = 4
         engine.player.comboMultiplier = 6

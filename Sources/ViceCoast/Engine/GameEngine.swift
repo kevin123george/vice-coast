@@ -149,9 +149,9 @@ final class ViceGameEngine {
     func cycleCameraMode() {
         cameraMode = cameraMode.next()
         let sub = switch cameraMode {
-        case .chase3D: "CLASSIC 3D THIRD-PERSON CHASE CAM"
-        case .lowAction3D: "LOW-ANGLE DRIFT & NITRO CAM"
-        case .overhead3D: "HIGH-ANGLE 3D RETRO GTA CAM"
+        case .chase3D: "STREET-LEVEL THIRD-PERSON CHASE CAM"
+        case .hood3D: "FIRST-PERSON HOOD & WINDSHIELD CAM"
+        case .wideChase3D: "CINEMATIC WIDE THIRD-PERSON CHASE CAM"
         }
         showBanner(title: cameraMode.label, subtitle: sub, accentHex: "#3FF2FF", duration: 1.8)
     }
@@ -639,15 +639,10 @@ final class ViceGameEngine {
         let rightInput = (isKeyDown(2) || isKeyDown(124)) ? 1.0 : 0.0
         let sprint = isKeyDown(56) || isKeyDown(60)
 
-        let dir: Vec2
-        if cameraMode == .overhead3D {
-            dir = Vec2(x: rightInput - leftInput, y: backInput - fwdInput)
-        } else {
-            // Camera-relative third-person 3D movement!
-            let camFwd = Vec2(x: cos(cameraYaw), y: sin(cameraYaw))
-            let camRight = Vec2(x: -sin(cameraYaw), y: cos(cameraYaw))
-            dir = camFwd * (fwdInput - backInput) + camRight * (rightInput - leftInput)
-        }
+        // Always camera-relative third-person / first-person 3D movement!
+        let camFwd = Vec2(x: cos(cameraYaw), y: sin(cameraYaw))
+        let camRight = Vec2(x: -sin(cameraYaw), y: cos(cameraYaw))
+        let dir = camFwd * (fwdInput - backInput) + camRight * (rightInput - leftInput)
         if dir.lengthSquared > 0.01 {
             let n = dir.normalized()
             let spd = sprint ? 205.0 : 132.0
