@@ -28,6 +28,7 @@ final class ViceGameEngine {
         didSet { audio.setStation(radioStation) }
     }
     var timeOfDay: TimeOfDay = .sunny
+    var cameraMode: CameraMode = .chase3D
     var crtScanlines: Bool = true
 
     // Entities
@@ -47,6 +48,7 @@ final class ViceGameEngine {
 
     // Camera & Screen FX
     var cameraPos = Vec2(x: 1940, y: 1180)
+    var cameraYaw: Double = -.pi / 2 // smooth 3D chase heading in radians
     var cameraZoom: Double = 1.0
     var screenShake: Double = 0
     var speedFlashAlpha: Double = 0
@@ -144,6 +146,16 @@ final class ViceGameEngine {
         showBanner(title: timeOfDay.label, subtitle: sub, accentHex: timeOfDay.tintHex, duration: 2.0)
     }
 
+    func cycleCameraMode() {
+        cameraMode = cameraMode.next()
+        let sub = switch cameraMode {
+        case .chase3D: "CLASSIC 3D THIRD-PERSON CHASE CAM"
+        case .lowAction3D: "LOW-ANGLE DRIFT & NITRO CAM"
+        case .overhead3D: "HIGH-ANGLE 3D RETRO GTA CAM"
+        }
+        showBanner(title: cameraMode.label, subtitle: sub, accentHex: "#3FF2FF", duration: 1.8)
+    }
+
     func selectWeapon(_ kind: WeaponKind) {
         player.weapon = kind
         showBanner(title: kind.label, subtitle: "PRESS J OR X TO FIRE", accentHex: kind.accentHex, duration: 1.5)
@@ -232,6 +244,7 @@ final class ViceGameEngine {
         pedestrians = peds
 
         cameraPos = player.pos
+        cameraYaw = -.pi / 2
         cameraZoom = 1.0
         missionIndex = 0
         assignNextMission()
@@ -292,6 +305,9 @@ final class ViceGameEngine {
                 return true
             case 45: // N -> Cycle Sunny / Sunset / Neon Night
                 cycleTimeOfDay()
+                return true
+            case 9: // V -> Cycle 3D Camera Mode
+                cycleCameraMode()
                 return true
             case 8: // C -> CRT Scanlines
                 crtScanlines.toggle()
@@ -617,13 +633,21 @@ final class ViceGameEngine {
     }
 
     private func updatePlayerOnFoot(dt: Double) {
-        let up = (isKeyDown(13) || isKeyDown(126)) ? -1.0 : 0.0
-        let down = (isKeyDown(1) || isKeyDown(125)) ? 1.0 : 0.0
-        let left = (isKeyDown(0) || isKeyDown(123)) ? -1.0 : 0.0
-        let right = (isKeyDown(2) || isKeyDown(124)) ? 1.0 : 0.0
+        let fwdInput = (isKeyDown(13) || isKeyDown(126)) ? 1.0 : 0.0
+        let backInput = (isKeyDown(1) || isKeyDown(125)) ? 1.0 : 0.0
+        let leftInput = (isKeyDown(0) || isKeyDown(123)) ? 1.0 : 0.0
+        let rightInput = (isKeyDown(2) || isKeyDown(124)) ? 1.0 : 0.0
         let sprint = isKeyDown(56) || isKeyDown(60)
 
-        let dir = Vec2(x: left + right, y: up + down)
+        let dir: Vec2
+        if cameraMode == .overhead3D {
+            dir = Vec2(x: rightInput - leftInput, y: backInput - fwdInput)
+        } else {
+            // Camera-relative third-person 3D movement!
+            let camFwd = Vec2(x: cos(cameraYaw), y: sin(cameraYaw))
+            let camRight = Vec2(x: -sin(cameraYaw), y: cos(cameraYaw))
+            dir = camFwd * (fwdInput - backInput) + camRight * (rightInput - leftInput)
+        }
         if dir.lengthSquared > 0.01 {
             let n = dir.normalized()
             let spd = sprint ? 205.0 : 132.0
@@ -1592,8 +1616,16 @@ final class ViceGameEngine {
             target = v.pos + v.vel * (v.nitroActive ? 0.28 : 0.24)
             let speedFrac = min(1.3, abs(v.speed) / v.kind.maxSpeed)
             targetZoom = 1.0 - speedFrac * 0.17
+
+            // Smooth 3D chase camera yaw follows car heading (gentle lag during drifts!)
+            let desiredYaw = v.angle
+            var diff = desiredYaw - cameraYaw
+            while diff > .pi { diff -= 2 * .pi }
+            while diff < -.pi { diff += 2 * .pi }
+            let yawRate = v.drifting ? 3.2 : 5.4
+            cameraYaw += diff * min(1.0, yawRate * dt)
         }
-        let smooth = min(1.0, 6.5 * dt)
+        let smooth = min(1.0, 7.0 * dt)
         cameraPos = cameraPos + (target - cameraPos) * smooth
         cameraZoom += (targetZoom - cameraZoom) * min(1.0, 3.0 * dt)
     }

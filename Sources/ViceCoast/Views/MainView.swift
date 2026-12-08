@@ -3,14 +3,30 @@ import SwiftUI
 
 struct MainView: View {
     @Bindable var engine: ViceGameEngine
+    var override3DSnapshot: NSImage? = nil
     @State private var downMonitor: Any?
     @State private var upMonitor: Any?
     @State private var flagsMonitor: Any?
 
     var body: some View {
         ZStack {
-            // 1. Live 60fps 16-Bit 2.5D Vice Coast Canvas
-            ViceWorldCanvasView(engine: engine)
+            // 1. Live 60fps Metal Retro 3D Vice Coast Viewport (or Retina 3D snapshot in headless export)
+            if let snap = override3DSnapshot {
+                Image(nsImage: snap)
+                    .resizable()
+                    .scaledToFill()
+                    .ignoresSafeArea()
+            } else {
+                Vice3DViewport(engine: engine)
+                    .ignoresSafeArea()
+            }
+
+            // Speed-trap camera flash overlay
+            if engine.speedFlashAlpha > 0.01 {
+                Color.white.opacity(engine.speedFlashAlpha * 0.55)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
 
             // 2. Optional Retro CRT Scanline Filter
             if engine.crtScanlines {
@@ -139,9 +155,18 @@ struct MainView: View {
 
                 Spacer()
 
-                // Top-Right: Time of Day + 3-Station Radio + CRT/SFX + Active Mission Card
+                // Top-Right: Camera Mode + Time of Day + 3-Station Radio + CRT/SFX + Active Mission Card
                 VStack(alignment: .trailing, spacing: 8) {
                     HStack(spacing: 6) {
+                        hudTogglePill(
+                            icon: engine.cameraMode.icon,
+                            label: engine.cameraMode.label,
+                            active: true,
+                            tintHex: "#3FF2FF"
+                        ) {
+                            engine.cycleCameraMode()
+                        }
+
                         hudTogglePill(
                             icon: engine.timeOfDay.icon,
                             label: engine.timeOfDay.label,
@@ -314,6 +339,7 @@ struct MainView: View {
                         controlChip("Space", "Drift")
                         controlChip("J", "Fire")
                         controlChip("F", "Car")
+                        controlChip("V", "Cam")
                         controlChip("N", "Night")
                         controlChip("M", "Radio")
                     }
@@ -365,7 +391,7 @@ struct MainView: View {
                         )
                         .shadow(color: Color(hex: "#FF5E9C").opacity(0.55), radius: 18, y: 4)
 
-                    Text("NITRO TURBO · NEON NIGHT · 3 RADIO STATIONS · CHAOS SANDBOX")
+                    Text("RETRO 3D VICE BEACH · NITRO TURBO · NEON NIGHT · 3 RADIO STATIONS")
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .tracking(1.2)
                         .foregroundStyle(Color.white.opacity(0.86))

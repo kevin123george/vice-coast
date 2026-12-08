@@ -1,27 +1,25 @@
 # Vice Coast — an Atelier Astra game
 
-*16-Bit Sunny & Neon Vice Beach · Nitro Turbo · 3 Synthwave Radio Stations · Full Chaos Sandbox.*
+*Retro PS1/PS2 Low-Poly 3D Vice Beach · Third-Person Chase Cam · Neon Night · 3 Synthwave Radio Stations.*
 
-**Vice Coast** is a native macOS retro top-down GTA-inspired coastal sandbox built in Swift 6, SwiftUI 60fps `Canvas`, and a real-time procedural `AVAudioEngine` synth — zero external dependencies.
+**Vice Coast** is a native macOS retro 3D GTA-inspired coastal sandbox built in Swift 6, Metal-backed `SceneKit`, SwiftUI HUD, and a real-time procedural `AVAudioEngine` synth — zero external dependencies.
 
-![Vice Coast Neon Night](docs/screenshots/vice-night.png)
+![Vice Coast 3D Neon Night](docs/screenshots/vice-night.png)
 
-## What's in v2.0
-- **Dynamic Day / Sunset / Neon Night Cycle (`N`)**: Cruise bright turquoise Ocean Drive by day, golden outrun boulevards at sunset, or switch to **Neon Night** with blazing building outlines, glowing streetlamp light pools, car headlight beams, and wet-asphalt VCPD siren reflections.
-- **3 Procedural 80s Radio Stations (`M` / `Tab`)**:
-  - `VICE FM 86.4` — 112 BPM 80s Outrun Synthwave
-  - `PALM GROOVE 98.1` — 104 BPM Miami Beach Disco-Funk
-  - `NIGHTDRIVE 104.7` — 126 BPM Turbo Neon Darksynth
-- **Nitro Turbo Boost (`Shift`) & Drift Recharge**: Burn rechargeable `N2O` for twin cyan afterburner flames, boosted top speed, and heavy ramming power — handbrake drifting (`Space`) rapidly refills your Nitro tank.
-- **Arcade Weapons, Chain-Reaction Explosions & Destructible Street Props (`J` / `1`–`3`)**:
-  - Switch between **Plasma SMG** (`1`), **Neon Rocket** (`2`), and bouncing **Pulse Grenades** (`3`) on foot or in-car.
-  - Smash **Fire Hydrants** for sparkling water geysers, knock **Street Lamps** & **Beach Umbrellas** flying, pop **Neon Cargo Crates**, and ignite chain-reaction vehicle explosions for `×2`–`×8` **Vice Combo** payouts.
-- **5-Star VCPD Escalation & Police Chopper (`★`–`★★★★★`)**: Evade **VCPD Cruisers** (★1–2), high-speed **VCPD Turbo Interceptors** (★3), armored **VCPD Enforcer SWAT vans** (★4–5), and an overhead **VCPD Helicopter** sweeping a searchlight cone across Vice Coast — or clear your heat at **Pay 'n' Spray**.
-- **Classic `WASTED` & `BUSTED` Overlays + 6 Rotating Missions**: Heist escapes, Ocean Drive Rampage, VIP Beach Run, Nitro Speed Blitz, Harbor Stunt Show, and Midnight Cassette.
+## What's in v3.0 — Retro 3D Edition
+- **Real Low-Poly 3D Vice Beach City (Metal `SceneKit`)**: Cruise palm-lined 3D Ocean Drive past towering pastel Art-Deco skyscrapers with procedural pixel-art window facades, glowing rooftop neon signs & pools, angled 3D wedge stunt ramps, neon speed trap arches, and an interactive **Pay 'n' Spray** garage bay against a shimmering turquoise Atlantic and giant 80s Outrun horizon sun.
+- **3 Switchable 3D Cameras (`V`)**:
+  - `3D CHASE` — Classic GTA Vice City third-person behind-the-car chase camera
+  - `3D DRIFT` — Low-angle dramatic street racing & Nitro cam
+  - `3D RETRO` — High-angle 3D overhead classic GTA view
+- **Dynamic Sunny / Sunset / Neon Night Mode (`N`)**: Blazing emissive skyscraper windows & neon roof collars, glowing streetlamp pools, 3D headlight beams, and wet-asphalt VCPD siren glow.
+- **3 Procedural 80s Radio Stations (`M` / `Tab`)**: `VICE FM 86.4` (112 BPM Outrun), `PALM GROOVE 98.1` (104 BPM Miami Disco-Funk), and `NIGHTDRIVE 104.7` (126 BPM Darksynth).
+- **8 Sculpted Low-Poly 3D Vehicles + Nitro Turbo (`Shift`)**: Palm Spider open-top convertible, Cheetah '86 wedge supercar, Starlight GT, Vice Cab, Sunset GT, VCPD Cruiser, VCPD Turbo Interceptor, and armored VCPD Enforcer SWAT van — with twin cyan 3D afterburner flame cones and drift-recharged `N2O`.
+- **Arcade Weapons, 3D Explosions, Destructible Props & 5-Star VCPD Chopper (`J` / `1`–`3`)**: Plasma SMG, Neon Rockets, bouncing 3D Pulse Grenades, fire hydrant fountains, smashable streetlamps & beach umbrellas, `×2`–`×8` combo multiplier, and a hovering 3D **VCPD Helicopter** with a volumetric searchlight cone.
 
-![Vice Coast Sunny Action](docs/screenshots/vice-action.png)
+![Vice Coast 3D Sunny Ocean Drive](docs/screenshots/vice-action.png)
 
-![Vice Coast Title Screen](docs/screenshots/vice-title.png)
+![Vice Coast 3D Title Screen](docs/screenshots/vice-title.png)
 
 ## Controls
 
@@ -29,15 +27,14 @@
 | --- | --- |
 | `WASD` / `Arrow Keys` | Drive / Steer / Run on foot |
 | `Shift` | **Nitro Turbo Boost** (in car) / Sprint (on foot) |
-| `Space` | Handbrake drift (skid marks + fast Nitro recharge) |
-| `J` or `X` | Fire active weapon (SMG / Rocket / Grenade) |
-| `1` / `2` / `3` / `Q` | Select or cycle weapon |
+| `Space` | Handbrake drift (fast Nitro recharge) |
+| `V` | Cycle **3D Chase / 3D Drift / 3D Retro** camera |
+| `J` or `X` | Fire active weapon |
+| `1` / `2` / `3` / `Q` | Select or cycle weapon (SMG / Rocket / Grenade) |
 | `F` / `E` / `Enter` | Steal / Enter / Exit vehicle |
 | `N` | Cycle **Sunny / Sunset / Neon Night** |
 | `M` / `Tab` | Cycle **3 Synthwave Radio Stations** |
-| `H` | Car horn |
-| `C` | Toggle retro CRT scanlines |
-| `R` | Respawn fresh convertible on Ocean Drive |
+| `H` / `C` / `R` | Horn / CRT Scanlines / Respawn convertible |
 
 ## Build & Install
 

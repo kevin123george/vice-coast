@@ -59,6 +59,32 @@ enum TimeOfDay: Int, CaseIterable, Sendable {
     }
 }
 
+enum CameraMode: Int, CaseIterable, Sendable {
+    case chase3D = 0
+    case lowAction3D = 1
+    case overhead3D = 2
+
+    var label: String {
+        switch self {
+        case .chase3D: "3D CHASE"
+        case .lowAction3D: "3D DRIFT"
+        case .overhead3D: "3D RETRO"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .chase3D: "video.fill"
+        case .lowAction3D: "car.rear.waves.up"
+        case .overhead3D: "viewfinder"
+        }
+    }
+
+    func next() -> CameraMode {
+        CameraMode(rawValue: (rawValue + 1) % Self.allCases.count) ?? .chase3D
+    }
+}
+
 enum RadioStation: Int, CaseIterable, Sendable {
     case viceFM = 1
     case palmGroove = 2
