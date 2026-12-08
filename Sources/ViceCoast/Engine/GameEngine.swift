@@ -56,6 +56,9 @@ final class ViceGameEngine {
     var speedFlashAlpha: Double = 0
     var bustedProgress: Double = 0 // 0...1 when cops pin you down
 
+    // Direct 60Hz Metal 3D viewport sync hook (bypasses SwiftUI updateNSView throttling!)
+    var onFrameStepped: (() -> Void)?
+
     // Live Input State (macOS keyCodes)
     private var pressedKeys: Set<UInt16> = []
     private var sprayCooldown: Double = 0
@@ -81,13 +84,13 @@ final class ViceGameEngine {
 
     var currentSpeedMPH: Int {
         guard let v = currentVehicle else { return 0 }
-        return Int((abs(v.speed) * 0.28).rounded())
+        return Int((abs(v.speed) * 0.44).rounded())
     }
 
     init() {
         loadSave()
         resetWorldEntities()
-        if !CommandLine.arguments.contains("--export-screenshots") {
+        if !CommandLine.arguments.contains("--export-screenshots") && !CommandLine.arguments.contains("--playtest") {
             startGameLoop()
         }
     }
@@ -102,7 +105,7 @@ final class ViceGameEngine {
     }
 
     private func persistSave() {
-        guard !CommandLine.arguments.contains("--export-screenshots") else { return }
+        guard !CommandLine.arguments.contains("--export-screenshots") && !CommandLine.arguments.contains("--playtest") else { return }
         if player.score > player.highScore {
             player.highScore = player.score
         }
@@ -367,6 +370,10 @@ final class ViceGameEngine {
         pressedKeys.removeAll()
     }
 
+    func setSimulatedKey(_ code: UInt16, down: Bool) {
+        if down { pressedKeys.insert(code) } else { pressedKeys.remove(code) }
+    }
+
     // MARK: - 60fps Loop
 
     private func startGameLoop() {
@@ -414,15 +421,16 @@ final class ViceGameEngine {
             updateTraffic(dt: dt)
             updatePedestrians(dt: dt)
             frameTick &+= 1
+            onFrameStepped?()
             return
         }
 
         guard screenState == .playing else {
-            // Keep particles/explosions animating subtly behind Wasted/Busted overlay!
             updateParticles(dt: dt)
             updateExplosions(dt: dt)
             audio.updateTelemetry(inVehicle: false, speedRatio: 0, drifting: false, nitro: false, siren: false, chopper: false)
             frameTick &+= 1
+            onFrameStepped?()
             return
         }
 
@@ -489,6 +497,7 @@ final class ViceGameEngine {
         }
 
         frameTick &+= 1
+        onFrameStepped?()
     }
 
     // MARK: - Player Vehicle & Nitro Physics
@@ -550,7 +559,7 @@ final class ViceGameEngine {
             fwdSpeed *= max(0, 1.0 - drag * dt)
             fwdSpeed = max(-baseMax * 0.36, min(maxSpd, fwdSpeed))
 
-            let speedFactor = min(1.0, abs(fwdSpeed) / 140.0)
+            let speedFactor = min(1.0, abs(fwdSpeed) / 70.0)
             let reverseSign = fwdSpeed >= -5 ? 1.0 : -1.0
             let driftSteerBoost = handbrake ? 1.38 : 1.0
             v.angle += steer * v.kind.turnRate * driftSteerBoost * speedFactor * reverseSign * dt
@@ -573,8 +582,8 @@ final class ViceGameEngine {
             let exhaustL = tail + newRight * (v.kind.width * 0.22)
             let exhaustR = tail - newRight * (v.kind.width * 0.22)
             let flameCol = Bool.random() ? "#3FF2FF" : "#FF5E9C"
-            particles.append(Particle(pos: exhaustL, vel: newForward * -120 + Vec2(x: Double.random(in: -22...22), y: Double.random(in: -22...22)), colorHex: flameCol, size: Double.random(in: 5...9), life: 0.22, maxLife: 0.22))
-            particles.append(Particle(pos: exhaustR, vel: newForward * -120 + Vec2(x: Double.random(in: -22...22), y: Double.random(in: -22...22)), colorHex: "#FFB45E", size: Double.random(in: 4...8), life: 0.22, maxLife: 0.22))
+            particles.append(Particle(pos: exhaustL, vel: newForward * -55 + Vec2(x: Double.random(in: -10...10), y: Double.random(in: -10...10)), colorHex: flameCol, size: Double.random(in: 2.2...3.8), life: 0.14, maxLife: 0.14))
+            particles.append(Particle(pos: exhaustR, vel: newForward * -55 + Vec2(x: Double.random(in: -10...10), y: Double.random(in: -10...10)), colorHex: "#FFB45E", size: Double.random(in: 2.0...3.4), life: 0.14, maxLife: 0.14))
         }
 
         // Vertical stunt jump arc
@@ -594,27 +603,29 @@ final class ViceGameEngine {
         nextPos.x = max(240, min(CityWorld.width - 240, nextPos.x))
         nextPos.y = max(240, min(CityWorld.height - 240, nextPos.y))
 
-        // Building collision
-        if v.heightZ < 24, let hit = world.collidesWithBuilding(pos: nextPos, radius: 18) {
+        // Smooth wall-sliding Building Collision (never snags on narrow Bamberg corners!)
+        if v.heightZ < 24, let hit = world.collidesWithBuilding(pos: nextPos, radius: 7.5) {
             let impact = v.vel.length
             let tryX = Vec2(x: nextPos.x, y: oldPos.y)
             let tryY = Vec2(x: oldPos.x, y: nextPos.y)
-            if world.collidesWithBuilding(pos: tryX, radius: 18) == nil {
+            if world.collidesWithBuilding(pos: tryX, radius: 7.5) == nil {
                 nextPos = tryX
-                v.vel.y *= -0.25
-            } else if world.collidesWithBuilding(pos: tryY, radius: 18) == nil {
+                v.vel.y *= 0.0
+                v.vel.x *= 0.85
+            } else if world.collidesWithBuilding(pos: tryY, radius: 7.5) == nil {
                 nextPos = tryY
-                v.vel.x *= -0.25
+                v.vel.x *= 0.0
+                v.vel.y *= 0.85
             } else {
                 nextPos = oldPos
-                v.vel = v.vel * -0.25
+                v.vel = v.vel * -0.18
             }
-            v.speed *= 0.45
-            if impact > 170 {
-                screenShake = max(screenShake, min(11, impact * 0.025))
+            v.speed *= 0.65
+            if impact > 145 {
+                screenShake = max(screenShake, min(8, impact * 0.02))
                 audio.play(.crash)
-                spawnBurst(at: nextPos, colorHex: hit.neonTrimHex, count: 8)
-                v.health = max(0, v.health - impact * 0.025)
+                spawnBurst(at: nextPos, colorHex: hit.neonTrimHex, count: 6)
+                v.health = max(0, v.health - impact * 0.016)
                 if v.health <= 25 && !v.isBurning {
                     igniteVehicle(&v, isPlayerCar: true)
                 }
@@ -1406,7 +1417,7 @@ final class ViceGameEngine {
         for oIdx in vehicles.indices where oIdx != pIdx {
             let delta = vehicles[pIdx].pos - vehicles[oIdx].pos
             let dist = delta.length
-            let minDist = 37.0
+            let minDist = 20.0
             if dist > 0.01 && dist < minDist {
                 let push = delta.normalized() * ((minDist - dist) * 0.65)
                 vehicles[pIdx].pos = vehicles[pIdx].pos + push

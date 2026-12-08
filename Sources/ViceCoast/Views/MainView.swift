@@ -549,7 +549,7 @@ struct MainView: View {
                 Button {
                     engine.startGame()
                 } label: {
-                    Text("BACK ON OCEAN DRIVE  [ENTER]")
+                    Text("BACK IN BAMBERG  [ENTER]")
                         .font(.system(size: 13, weight: .black, design: .monospaced))
                         .foregroundStyle(Color(hex: "#070B12"))
                         .padding(.horizontal, 24)
@@ -647,7 +647,9 @@ struct MainView: View {
     // MARK: - NSEvent Monitors (KeyDown + KeyUp + Shift FlagsChanged)
 
     private func installKeyMonitors() {
-        guard downMonitor == nil, !CommandLine.arguments.contains("--export-screenshots") else { return }
+        guard downMonitor == nil,
+              !CommandLine.arguments.contains("--export-screenshots"),
+              !CommandLine.arguments.contains("--playtest") else { return }
         downMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if engine.handleKeyDown(event) { return nil }
             return event
@@ -884,6 +886,8 @@ private struct ViceWindowConfigurator: NSViewRepresentable {
                 win.titleVisibility = .hidden
                 win.isMovableByWindowBackground = true
                 win.backgroundColor = NSColor(red: 7.0/255.0, green: 11.0/255.0, blue: 18.0/255.0, alpha: 1.0)
+                win.makeKeyAndOrderFront(nil)
+                NSApplication.shared.activate(ignoringOtherApps: true)
             }
         }
         return v

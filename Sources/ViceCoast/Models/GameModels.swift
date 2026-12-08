@@ -193,66 +193,66 @@ enum VehicleKind: String, CaseIterable, Sendable {
 
     var width: Double {
         switch self {
-        case .cheetah: 28
-        case .palmSpider: 26
-        case .starlightGT: 27
-        case .viceCab: 28
-        case .muscle: 30
-        case .police: 28
-        case .interceptor: 28
-        case .swat: 34
+        case .cheetah: 15
+        case .palmSpider: 14
+        case .starlightGT: 15
+        case .viceCab: 15
+        case .muscle: 16
+        case .police: 15
+        case .interceptor: 15
+        case .swat: 18
         }
     }
 
     var length: Double {
         switch self {
-        case .cheetah: 54
-        case .palmSpider: 50
-        case .starlightGT: 52
-        case .viceCab: 52
-        case .muscle: 56
-        case .police: 54
-        case .interceptor: 55
-        case .swat: 64
+        case .cheetah: 29
+        case .palmSpider: 27
+        case .starlightGT: 28
+        case .viceCab: 28
+        case .muscle: 30
+        case .police: 29
+        case .interceptor: 29
+        case .swat: 34
         }
     }
 
     var maxSpeed: Double {
         switch self {
-        case .cheetah: 565
-        case .palmSpider: 505
-        case .starlightGT: 540
-        case .viceCab: 435
-        case .muscle: 490
-        case .police: 530
-        case .interceptor: 580
-        case .swat: 455
+        case .cheetah: 310
+        case .palmSpider: 280
+        case .starlightGT: 295
+        case .viceCab: 245
+        case .muscle: 270
+        case .police: 290
+        case .interceptor: 315
+        case .swat: 250
         }
     }
 
     var acceleration: Double {
         switch self {
-        case .cheetah: 470
-        case .palmSpider: 435
-        case .starlightGT: 455
-        case .viceCab: 345
-        case .muscle: 405
-        case .police: 445
-        case .interceptor: 490
-        case .swat: 360
+        case .cheetah: 290
+        case .palmSpider: 270
+        case .starlightGT: 280
+        case .viceCab: 225
+        case .muscle: 255
+        case .police: 275
+        case .interceptor: 300
+        case .swat: 230
         }
     }
 
     var turnRate: Double {
         switch self {
-        case .cheetah: 3.15
-        case .palmSpider: 3.5
-        case .starlightGT: 3.3
-        case .viceCab: 2.85
-        case .muscle: 2.8
-        case .police: 3.25
-        case .interceptor: 3.35
-        case .swat: 2.35
+        case .cheetah: 3.25
+        case .palmSpider: 3.65
+        case .starlightGT: 3.45
+        case .viceCab: 3.05
+        case .muscle: 3.0
+        case .police: 3.35
+        case .interceptor: 3.45
+        case .swat: 2.55
         }
     }
 

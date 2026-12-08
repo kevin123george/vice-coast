@@ -23,9 +23,9 @@ struct CityWorld: Sendable {
         Vec2(x: originX + mx * meterScale, y: originY + my * meterScale)
     }
 
-    // Spawn right on Untere Brücke / Am Kranen facing straight at Altes Rathaus, Schlenkerla & Bamberger Dom!
-    static let playerSpawnPos = fromMeters(32.0, -54.0)
-    static let playerSpawnAngle: Double = 2.48
+    // Spawn centered on wide, unobstructed Lange Straße heading straight west toward Obstmarkt & Altes Rathaus!
+    static let playerSpawnPos = fromMeters(228.0, -71.5)
+    static let playerSpawnAngle: Double = -2.98
 
     // Pay 'n' Spray Garage Bay right off Schönleinsplatz / Lange Straße
     static let sprayShopRect: CGRect = {
@@ -238,21 +238,16 @@ struct CityWorld: Sendable {
         }
         self.palms = trees
 
-        // 7. Destructible Bamberg Street Props along real avenues!
+        // 7. Destructible Bamberg Street Props along sidewalks (offset cleanly off road centerlines!)
         var props: [StreetProp] = []
         var pid = 0
         let lampColors = ["#FFB45E", "#3FF2FF", "#FF5E9C"]
         let lampMeterCoords: [(Double, Double)] = [
-            // Grüner Markt -> Untere Brücke -> Dominikanerstraße -> Domberg
-            (175, -245), (145, -185), (115, -130), (75, -88), (35, -58), (-25, -14),
-            (-75, -6), (-125, -12), (-185, 22), (-235, 58), (-285, 82),
-            // Lange Straße -> Schönleinsplatz
-            (145, -72), (205, -62), (265, -52), (330, -32), (385, -5),
-            // Maxplatz & Kettenbrückstraße
+            (182, -252), (152, -192), (122, -135), (82, -96), (38, -68), (-22, -24),
+            (-75, -16), (-125, -20), (-185, 12), (-235, 48), (-285, 72),
+            (148, -90), (205, -88), (265, -78), (330, -48), (385, -18),
             (195, -280), (225, -310), (275, -420), (325, -520),
-            // Obere Sandstraße -> Klein-Venedig
             (-248, -68), (-262, -120), (-268, -195), (-255, -280),
-            // Nonnenbrücke -> Concordia
             (155, 190), (175, 285), (145, 395), (125, 495)
         ]
         for (i, (lx, ly)) in lampMeterCoords.enumerated() {
@@ -294,16 +289,16 @@ struct CityWorld: Sendable {
             SpeedTrap(id: "st-nonne", name: "NONNENBRÜCKE EXPRESS", pos: Self.fromMeters(165, 270), isVerticalRoad: true, targetMPH: 100)
         ]
 
-        // 9. 4 Launchable Bamberg Stunt Ramps
-        let r1 = Self.fromMeters(24, -48)
-        let r2 = Self.fromMeters(210, -64)
-        let r3 = Self.fromMeters(-220, 52)
-        let r4 = Self.fromMeters(130, 440)
+        // 9. 4 Launchable Bamberg Stunt Ramps (placed on open squares/riverbanks — never blocking spawn!)
+        let r1 = Self.fromMeters(15.0, -24.0)
+        let r2 = Self.fromMeters(358.0, -34.0)
+        let r3 = Self.fromMeters(-220.0, 52.0)
+        let r4 = Self.fromMeters(130.0, 440.0)
         self.stuntRamps = [
-            StuntRamp(id: "ramp-regnitz", name: "UNTERE BRÜCKE JUMP", rect: CGRect(x: r1.x - 36, y: r1.y - 30, width: 72, height: 60), launchAngle: 2.52),
-            StuntRamp(id: "ramp-lange", name: "LANGE STRASSE LAUNCH", rect: CGRect(x: r2.x - 36, y: r2.y - 30, width: 72, height: 60), launchAngle: 0.16),
-            StuntRamp(id: "ramp-domberg", name: "DOMBERG SKY JUMP", rect: CGRect(x: r3.x - 36, y: r3.y - 30, width: 72, height: 60), launchAngle: 2.7),
-            StuntRamp(id: "ramp-concordia", name: "CONCORDIA RIVER JUMP", rect: CGRect(x: r4.x - 30, y: r4.y - 36, width: 60, height: 72), launchAngle: -.pi / 2)
+            StuntRamp(id: "ramp-regnitz", name: "UNTERE BRÜCKE JUMP", rect: CGRect(x: r1.x - 28, y: r1.y - 24, width: 56, height: 48), launchAngle: 2.52),
+            StuntRamp(id: "ramp-lange", name: "SCHÖNLEINSPLATZ LAUNCH", rect: CGRect(x: r2.x - 28, y: r2.y - 24, width: 56, height: 48), launchAngle: -3.02),
+            StuntRamp(id: "ramp-domberg", name: "DOMBERG SKY JUMP", rect: CGRect(x: r3.x - 28, y: r3.y - 24, width: 56, height: 48), launchAngle: 2.7),
+            StuntRamp(id: "ramp-concordia", name: "CONCORDIA RIVER JUMP", rect: CGRect(x: r4.x - 24, y: r4.y - 28, width: 48, height: 56), launchAngle: -.pi / 2)
         ]
 
         // 10. 24 Spinning 3D Street Pickups (1 Golden Trophy at EVERY Bamberg landmark + Cash/Nitro/Repair on real streets!)

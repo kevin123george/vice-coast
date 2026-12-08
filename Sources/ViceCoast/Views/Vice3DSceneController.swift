@@ -164,8 +164,9 @@ final class Vice3DSceneController {
         townNode.position = SCNVector3(CGFloat(CityWorld.originX) * s, -0.16, CGFloat(CityWorld.originY) * s)
         scene.rootNode.addChildNode(townNode)
 
-        // 2. Real 32 Bamberg Parks & Gardens (Rosengarten, Hain, Geyerswörth, etc.)
+        // 2. Real 32 Bamberg Parks & Gardens (Flattened into 1 Metal draw call!)
         let parkMat = SCNMaterial(); parkMat.diffuse.contents = nsColor("#3CA364")
+        let parksGroup = SCNNode()
         for pk in world.parks where pk.points.count >= 3 {
             let path = NSBezierPath()
             for (idx, pt) in pk.points.enumerated() {
@@ -178,10 +179,11 @@ final class Vice3DSceneController {
             let n = SCNNode(geometry: shape)
             n.eulerAngles.x = -.pi / 2
             n.position = SCNVector3(0, -0.11, 0)
-            scene.rootNode.addChildNode(n)
+            parksGroup.addChildNode(n)
         }
+        scene.rootNode.addChildNode(parksGroup.flattenedClone())
 
-        // 3. Real Regnitz River (BOTH Linker & Rechter Regnitzarm + Main-Donau-Kanal!)
+        // 3. Real Regnitz River (BOTH Linker & Rechter Regnitzarm — Flattened into 1 Metal draw call!)
         riverMaterial.diffuse.contents = Self.makeOceanTexture()
         riverMaterial.diffuse.contentsTransform = SCNMatrix4MakeScale(10, 10, 1)
         riverMaterial.diffuse.wrapS = .repeat
@@ -189,6 +191,7 @@ final class Vice3DSceneController {
         riverMaterial.diffuse.magnificationFilter = .nearest
         riverMaterial.specular.contents = NSColor.white.withAlphaComponent(0.45)
 
+        let waterGroup = SCNNode()
         for ring in world.waterPolygons where ring.count >= 3 {
             let path = NSBezierPath()
             for (idx, pt) in ring.enumerated() {
@@ -201,9 +204,8 @@ final class Vice3DSceneController {
             let wNode = SCNNode(geometry: shape)
             wNode.eulerAngles.x = -.pi / 2
             wNode.position = SCNVector3(0, -0.07, 0)
-            scene.rootNode.addChildNode(wNode)
+            waterGroup.addChildNode(wNode)
         }
-        // Reinforce river channels from OSM waterways where polygons are narrow
         for wl in world.riverPolylines where wl.count >= 2 {
             for i in 0..<(wl.count - 1) {
                 let a = wl[i], b = wl[i + 1]
@@ -217,11 +219,14 @@ final class Vice3DSceneController {
                 let sn = SCNNode(geometry: seg)
                 sn.eulerAngles = SCNVector3(-.pi / 2, CGFloat(-ang), 0)
                 sn.position = SCNVector3(CGFloat(mid.x) * s, -0.08, CGFloat(mid.y) * s)
-                scene.rootNode.addChildNode(sn)
+                waterGroup.addChildNode(sn)
             }
         }
+        let flatWater = waterGroup.flattenedClone()
+        flatWater.geometry?.materials = [riverMaterial]
+        scene.rootNode.addChildNode(flatWater)
 
-        // 4. All 1,477 Real OpenStreetMap Bamberg Streets (Asphalt Avenues vs Historic Cobblestone Streets!)
+        // 4. All 1,477 Real OpenStreetMap Bamberg Streets & Bridges (Flattened into 3 Metal draw calls!)
         let majorRoadMat = SCNMaterial()
         majorRoadMat.diffuse.contents = Self.makeBambergStreetTexture()
         majorRoadMat.diffuse.wrapS = .repeat
@@ -236,6 +241,10 @@ final class Vice3DSceneController {
 
         let bridgeDeckMat = SCNMaterial(); bridgeDeckMat.diffuse.contents = nsColor("#4A4F5C")
         let parapetMat = SCNMaterial(); parapetMat.diffuse.contents = nsColor("#D7C4A3")
+
+        let majorRoadsGroup = SCNNode()
+        let cobbleRoadsGroup = SCNNode()
+        let bridgesGroup = SCNNode()
 
         for road in world.roads where road.points.count >= 2 {
             let rw = CGFloat(road.width) * s
@@ -264,38 +273,59 @@ final class Vice3DSceneController {
                         let rn = SCNNode(geometry: rail); rn.position = SCNVector3(0, 0.68, CGFloat(zSide) * (rw * 0.5))
                         bRoot.addChildNode(rn)
                     }
-                    scene.rootNode.addChildNode(bRoot)
+                    bridgesGroup.addChildNode(bRoot)
                 } else {
                     let seg = SCNPlane(width: len + rw * 0.35, height: rw)
                     seg.materials = [mat]
                     let sn = SCNNode(geometry: seg)
                     sn.eulerAngles = SCNVector3(-.pi / 2, CGFloat(-ang), 0)
                     sn.position = SCNVector3(CGFloat(mid.x) * s, yLevel, CGFloat(mid.y) * s)
-                    scene.rootNode.addChildNode(sn)
+                    if isMajor { majorRoadsGroup.addChildNode(sn) } else { cobbleRoadsGroup.addChildNode(sn) }
                 }
             }
         }
+        scene.rootNode.addChildNode(majorRoadsGroup.flattenedClone())
+        scene.rootNode.addChildNode(cobbleRoadsGroup.flattenedClone())
+        scene.rootNode.addChildNode(bridgesGroup.flattenedClone())
 
-        // 5. All 950 Real True-Polygon Bamberg Buildings (Shared Materials for 60fps Metal Speed!)
+        // 5. All 950 Real True-Polygon Bamberg Buildings (Flattened into 8 palette buckets = 8 draw calls!)
         let wallPaletteHexes = ["#F2DEC2", "#E8B99A", "#E6C7A8", "#DFC2B0", "#F3E5D0", "#D9B48F", "#D5C6B5", "#E8CFAC"]
         let accentPaletteHexes = ["#FFB45E", "#3FF2FF", "#FF5E9C", "#7CF5D4", "#FFD15C"]
         var sharedWallMats: [SCNMaterial] = []
+        var wallDayNight: [(NSImage, NSImage)] = []
         for i in 0..<wallPaletteHexes.count {
             let day = Self.makeBuildingFacadeTexture(wallColor: nsColor(wallPaletteHexes[i]), accentColor: nsColor(accentPaletteHexes[i % accentPaletteHexes.count]), night: false, timber: i % 3 == 0)
             let night = Self.makeBuildingFacadeTexture(wallColor: .black, accentColor: nsColor(accentPaletteHexes[i % accentPaletteHexes.count]), night: true, timber: false)
-            sharedWallMats.append(makeTrackedWallMat(day: day, night: night, tileX: 5.5, tileY: 2.2))
+            let wm = makeTrackedWallMat(day: day, night: night, tileX: 5.5, tileY: 2.2)
+            wm.name = "bamWall-\(i)"
+            sharedWallMats.append(wm)
+            wallDayNight.append((day, night))
         }
         let roofHexes = ["#B54A32", "#A33E29", "#C45B3B", "#8F3828", "#4A5260", "#B85138"]
         let sharedRoofMats: [SCNMaterial] = roofHexes.map { hex in
-            let m = SCNMaterial(); m.diffuse.contents = nsColor(hex); return m
+            let m = SCNMaterial(); m.diffuse.contents = nsColor(hex); m.name = "bamRoof"; return m
         }
 
+        let buildingBuckets: [SCNNode] = (0..<wallPaletteHexes.count).map { _ in SCNNode() }
         for (idx, b) in world.buildings.enumerated() where b.polygon.count >= 3 {
-            buildTruePolygonBambergBuilding(
+            let bucketIdx = idx % sharedWallMats.count
+            let node = makeTruePolygonBambergBuildingNode(
                 b,
-                wallMat: sharedWallMats[idx % sharedWallMats.count],
+                wallMat: sharedWallMats[bucketIdx],
                 roofMat: sharedRoofMats[idx % sharedRoofMats.count]
             )
+            buildingBuckets[bucketIdx].addChildNode(node)
+        }
+        for (bIdx, bucket) in buildingBuckets.enumerated() where !bucket.childNodes.isEmpty {
+            let flat = bucket.flattenedClone()
+            // Re-register flattened wall materials so Sunset/Neon Night emissive toggle updates all 950 buildings!
+            if let mats = flat.geometry?.materials {
+                let (day, night) = wallDayNight[bIdx]
+                for m in mats where m.name == "bamWall-\(bIdx)" {
+                    buildingWallMaterials.append((m, day, night))
+                }
+            }
+            scene.rootNode.addChildNode(flat)
         }
 
         // 6. All 8 Verified Google Maps Bamberg Landmarks!
@@ -318,9 +348,9 @@ final class Vice3DSceneController {
         buildPayNSprayBay()
     }
 
-    private func buildTruePolygonBambergBuilding(_ b: BuildingBlock, wallMat: SCNMaterial, roofMat: SCNMaterial) {
+    private func makeTruePolygonBambergBuildingNode(_ b: BuildingBlock, wallMat: SCNMaterial, roofMat: SCNMaterial) -> SCNNode {
         let s = Self.worldScale
-        let bh = CGFloat(max(5.5, b.height * 1.15)) // Crisp 3D height matching real Bamberg stories!
+        let bh = CGFloat(max(5.5, b.height * 1.15))
 
         let path = NSBezierPath()
         for (i, pt) in b.polygon.enumerated() {
@@ -331,12 +361,11 @@ final class Vice3DSceneController {
 
         let shape = SCNShape(path: path, extrusionDepth: bh)
         shape.chamferRadius = 0.25
-        // Slot 0 = front (+Z local -> top roof!), Slot 1 = back (bottom), Slot 2 = extruded walls!
         shape.materials = [roofMat, wallMat, wallMat, roofMat, roofMat]
         let node = SCNNode(geometry: shape)
         node.eulerAngles.x = -.pi / 2
         node.position = SCNVector3(0, bh * 0.5, 0)
-        scene.rootNode.addChildNode(node)
+        return node
     }
 
     // MARK: - Bespoke Low-Poly 3D Bamberg Landmarks (Modeled after Little Bamberg!)
@@ -898,7 +927,7 @@ final class Vice3DSceneController {
         let tip = SCNCone(topRadius: 0.05, bottomRadius: 1.25, height: 2.2); tip.radialSegmentCount = 6; tip.materials = [guidanceArrowMat]
         let tipN = SCNNode(geometry: tip); tipN.eulerAngles.z = -.pi / 2; tipN.position = SCNVector3(1.2, 0, 0)
         guidanceArrowNode.addChildNode(tipN)
-        guidanceArrowNode.scale = SCNVector3(0.54, 0.54, 0.54)
+        guidanceArrowNode.scale = SCNVector3(0.34, 0.34, 0.34)
         guidanceArrowNode.isHidden = true
         scene.rootNode.addChildNode(guidanceArrowNode)
     }
@@ -1015,86 +1044,86 @@ final class Vice3DSceneController {
         paintMat.specular.contents = NSColor.white.withAlphaComponent(0.62)
         paintMat.shininess = 0.75
 
-        let chassisH: CGFloat = v.kind == .swat ? 2.4 : 1.55
-        let chassisGeo = SCNBox(width: len, height: chassisH, length: wid, chamferRadius: 0.35)
+        let chassisH: CGFloat = v.kind == .swat ? 1.55 : 0.95
+        let chassisGeo = SCNBox(width: len, height: chassisH, length: wid, chamferRadius: 0.22)
         chassisGeo.materials = [paintMat]
         let chassisNode = SCNNode(geometry: chassisGeo)
-        chassisNode.position = SCNVector3(0, chassisH * 0.5 + 0.65, 0)
+        chassisNode.position = SCNVector3(0, chassisH * 0.5 + 0.42, 0)
         chassisPivot.addChildNode(chassisNode)
 
         var paintableNodes: [SCNNode] = [chassisNode]
 
         let chromeMat = SCNMaterial(); chromeMat.diffuse.contents = nsColor("#C8D4E3"); chromeMat.specular.contents = NSColor.white
         for xSide in [-1.0, 1.0] {
-            let bumper = SCNBox(width: 0.42, height: 0.42, length: wid * 0.96, chamferRadius: 0.1)
+            let bumper = SCNBox(width: 0.28, height: 0.28, length: wid * 0.96, chamferRadius: 0.06)
             bumper.materials = [chromeMat]
-            let bn = SCNNode(geometry: bumper); bn.position = SCNVector3(CGFloat(xSide) * (len * 0.5 + 0.08), 0.78, 0)
+            let bn = SCNNode(geometry: bumper); bn.position = SCNVector3(CGFloat(xSide) * (len * 0.5 + 0.06), 0.50, 0)
             chassisPivot.addChildNode(bn)
         }
         for zEx in [-wid * 0.24, wid * 0.24] {
-            let pipe = SCNCylinder(radius: 0.18, height: 0.7); pipe.materials = [chromeMat]
-            let pn = SCNNode(geometry: pipe); pn.eulerAngles.z = .pi / 2; pn.position = SCNVector3(-len * 0.5 - 0.18, 0.62, zEx)
+            let pipe = SCNCylinder(radius: 0.12, height: 0.48); pipe.materials = [chromeMat]
+            let pn = SCNNode(geometry: pipe); pn.eulerAngles.z = .pi / 2; pn.position = SCNVector3(-len * 0.5 - 0.14, 0.40, zEx)
             chassisPivot.addChildNode(pn)
         }
 
         if v.kind == .cheetah || v.kind == .starlightGT || v.kind == .muscle {
-            let stripe = SCNBox(width: len * 0.92, height: 0.08, length: wid * 0.18, chamferRadius: 0.02)
+            let stripe = SCNBox(width: len * 0.92, height: 0.06, length: wid * 0.18, chamferRadius: 0.02)
             stripe.firstMaterial?.diffuse.contents = NSColor.white.withAlphaComponent(0.82)
-            let sn = SCNNode(geometry: stripe); sn.position = SCNVector3(0, chassisH + 0.68, 0)
+            let sn = SCNNode(geometry: stripe); sn.position = SCNVector3(0, chassisH + 0.44, 0)
             chassisPivot.addChildNode(sn)
         }
 
         let glassMat = SCNMaterial(); glassMat.diffuse.contents = nsColor("#162438"); glassMat.specular.contents = nsColor("#9BF6FF", alpha: 0.85); glassMat.shininess = 0.9
 
         if v.kind.isConvertible {
-            let tub = SCNBox(width: len * 0.44, height: 0.45, length: wid * 0.78, chamferRadius: 0.1)
+            let tub = SCNBox(width: len * 0.44, height: 0.30, length: wid * 0.78, chamferRadius: 0.08)
             tub.firstMaterial?.diffuse.contents = nsColor("#1A2233")
-            let tubN = SCNNode(geometry: tub); tubN.position = SCNVector3(-len * 0.04, chassisH + 0.68, 0)
+            let tubN = SCNNode(geometry: tub); tubN.position = SCNVector3(-len * 0.04, chassisH + 0.44, 0)
             chassisPivot.addChildNode(tubN)
 
             let seatMat = SCNMaterial(); seatMat.diffuse.contents = nsColor("#F7E6D4")
             for sz in [-wid * 0.22, wid * 0.22] {
-                let seat = SCNBox(width: len * 0.14, height: 0.95, length: wid * 0.28, chamferRadius: 0.12)
+                let seat = SCNBox(width: len * 0.16, height: 0.62, length: wid * 0.28, chamferRadius: 0.08)
                 seat.materials = [seatMat]
-                let sn = SCNNode(geometry: seat); sn.position = SCNVector3(-len * 0.14, chassisH + 1.0, sz)
+                let sn = SCNNode(geometry: seat); sn.position = SCNVector3(-len * 0.14, chassisH + 0.64, sz)
                 chassisPivot.addChildNode(sn)
             }
-            let wind = SCNBox(width: 0.35, height: 1.25, length: wid * 0.82, chamferRadius: 0.08)
+            let wind = SCNBox(width: 0.22, height: 0.78, length: wid * 0.82, chamferRadius: 0.05)
             wind.materials = [glassMat]
-            let wn = SCNNode(geometry: wind); wn.position = SCNVector3(len * 0.17, chassisH + 1.15, 0); wn.eulerAngles.z = 0.45
+            let wn = SCNNode(geometry: wind); wn.position = SCNVector3(len * 0.17, chassisH + 0.72, 0); wn.eulerAngles.z = 0.45
             chassisPivot.addChildNode(wn)
 
-            let drv = SCNBox(width: 0.85, height: 0.95, length: 0.85, chamferRadius: 0.2)
+            let drv = SCNBox(width: 0.56, height: 0.62, length: 0.56, chamferRadius: 0.14)
             drv.firstMaterial?.diffuse.contents = nsColor("#FFB45E")
-            let dn = SCNNode(geometry: drv); dn.position = SCNVector3(-len * 0.04, chassisH + 1.35, -wid * 0.20)
+            let dn = SCNNode(geometry: drv); dn.position = SCNVector3(-len * 0.04, chassisH + 0.86, -wid * 0.20)
             chassisPivot.addChildNode(dn)
         } else if v.kind == .swat {
-            let box = SCNBox(width: len * 0.74, height: 2.2, length: wid * 0.92, chamferRadius: 0.2)
+            let box = SCNBox(width: len * 0.74, height: 1.4, length: wid * 0.92, chamferRadius: 0.14)
             box.materials = [paintMat]
-            let bn = SCNNode(geometry: box); bn.position = SCNVector3(-len * 0.10, chassisH + 1.65, 0)
+            let bn = SCNNode(geometry: box); bn.position = SCNVector3(-len * 0.10, chassisH + 1.05, 0)
             chassisPivot.addChildNode(bn)
             paintableNodes.append(bn)
         } else {
-            let cabin = SCNBox(width: len * 0.48, height: 1.35, length: wid * 0.82, chamferRadius: 0.3)
+            let cabin = SCNBox(width: len * 0.48, height: 0.85, length: wid * 0.82, chamferRadius: 0.18)
             cabin.materials = [glassMat, glassMat, glassMat, glassMat, paintMat, paintMat]
-            let cn = SCNNode(geometry: cabin); cn.position = SCNVector3(-len * 0.03, chassisH + 1.2, 0)
+            let cn = SCNNode(geometry: cabin); cn.position = SCNVector3(-len * 0.03, chassisH + 0.76, 0)
             chassisPivot.addChildNode(cn)
             paintableNodes.append(cn)
         }
 
         if v.kind == .cheetah || v.kind == .interceptor {
-            let wing = SCNBox(width: 1.1, height: 0.28, length: wid * 0.98, chamferRadius: 0.08)
+            let wing = SCNBox(width: 0.72, height: 0.18, length: wid * 0.98, chamferRadius: 0.05)
             wing.materials = [paintMat]
-            let wn = SCNNode(geometry: wing); wn.position = SCNVector3(-len * 0.44, chassisH + 1.45, 0)
+            let wn = SCNNode(geometry: wing); wn.position = SCNVector3(-len * 0.44, chassisH + 0.92, 0)
             chassisPivot.addChildNode(wn)
             paintableNodes.append(wn)
         }
 
         if v.kind == .viceCab {
-            let sign = SCNBox(width: 1.2, height: 0.65, length: 2.2, chamferRadius: 0.1)
+            let sign = SCNBox(width: 0.8, height: 0.42, length: 1.4, chamferRadius: 0.06)
             sign.firstMaterial?.diffuse.contents = NSColor.white
             sign.firstMaterial?.emission.contents = nsColor("#FFD15C")
-            let sn = SCNNode(geometry: sign); sn.position = SCNVector3(0, chassisH + 2.15, 0)
+            let sn = SCNNode(geometry: sign); sn.position = SCNVector3(0, chassisH + 1.38, 0)
             chassisPivot.addChildNode(sn)
         }
 
@@ -1102,35 +1131,35 @@ final class Vice3DSceneController {
         let rimMat = SCNMaterial(); rimMat.diffuse.contents = nsColor("#DCE6F2")
         func buildWheelNode() -> SCNNode {
             let holder = SCNNode()
-            let wheel = SCNCylinder(radius: 0.78, height: 0.56); wheel.radialSegmentCount = 10; wheel.materials = [wheelMat]
+            let wheel = SCNCylinder(radius: 0.48, height: 0.36); wheel.radialSegmentCount = 10; wheel.materials = [wheelMat]
             let wn = SCNNode(geometry: wheel); wn.eulerAngles.x = .pi / 2; holder.addChildNode(wn)
-            let rim = SCNCylinder(radius: 0.42, height: 0.60); rim.radialSegmentCount = 8; rim.materials = [rimMat]
+            let rim = SCNCylinder(radius: 0.26, height: 0.40); rim.radialSegmentCount = 8; rim.materials = [rimMat]
             let rn = SCNNode(geometry: rim); rn.eulerAngles.x = .pi / 2; holder.addChildNode(rn)
             return holder
         }
 
-        let rearL = buildWheelNode(); rearL.position = SCNVector3(-len * 0.30, 0.78, -wid * 0.48); root.addChildNode(rearL)
-        let rearR = buildWheelNode(); rearR.position = SCNVector3(-len * 0.30, 0.78, wid * 0.48); root.addChildNode(rearR)
-        let frontL = buildWheelNode(); frontL.position = SCNVector3(len * 0.30, 0.78, -wid * 0.48); root.addChildNode(frontL)
-        let frontR = buildWheelNode(); frontR.position = SCNVector3(len * 0.30, 0.78, wid * 0.48); root.addChildNode(frontR)
+        let rearL = buildWheelNode(); rearL.position = SCNVector3(-len * 0.30, 0.48, -wid * 0.48); root.addChildNode(rearL)
+        let rearR = buildWheelNode(); rearR.position = SCNVector3(-len * 0.30, 0.48, wid * 0.48); root.addChildNode(rearR)
+        let frontL = buildWheelNode(); frontL.position = SCNVector3(len * 0.30, 0.48, -wid * 0.48); root.addChildNode(frontL)
+        let frontR = buildWheelNode(); frontR.position = SCNVector3(len * 0.30, 0.48, wid * 0.48); root.addChildNode(frontR)
 
         let hlMat = SCNMaterial(); hlMat.diffuse.contents = nsColor("#FFF9D6"); hlMat.emission.contents = nsColor("#FFF9D6")
         let tlMat = SCNMaterial(); tlMat.diffuse.contents = nsColor("#FF3B5C"); tlMat.emission.contents = nsColor("#FF3B5C")
         for sz in [-wid * 0.32, wid * 0.32] {
-            let hl = SCNNode(geometry: SCNBox(width: 0.25, height: 0.52, length: 1.0, chamferRadius: 0.05))
-            hl.geometry?.materials = [hlMat]; hl.position = SCNVector3(len * 0.50, chassisH * 0.5 + 0.65, sz)
+            let hl = SCNNode(geometry: SCNBox(width: 0.18, height: 0.34, length: 0.62, chamferRadius: 0.04))
+            hl.geometry?.materials = [hlMat]; hl.position = SCNVector3(len * 0.50, chassisH * 0.5 + 0.42, sz)
             chassisPivot.addChildNode(hl)
 
-            let tl = SCNNode(geometry: SCNBox(width: 0.25, height: 0.48, length: 1.0, chamferRadius: 0.05))
-            tl.geometry?.materials = [tlMat]; tl.position = SCNVector3(-len * 0.50, chassisH * 0.5 + 0.65, sz)
+            let tl = SCNNode(geometry: SCNBox(width: 0.18, height: 0.32, length: 0.62, chamferRadius: 0.04))
+            tl.geometry?.materials = [tlMat]; tl.position = SCNVector3(-len * 0.50, chassisH * 0.5 + 0.42, sz)
             chassisPivot.addChildNode(tl)
         }
 
         let headlightNode = SCNNode()
         let beamMat = SCNMaterial(); beamMat.diffuse.contents = nsColor("#FFF8D2", alpha: 0.22); beamMat.emission.contents = nsColor("#FFF8D2", alpha: 0.26); beamMat.writesToDepthBuffer = false; beamMat.isDoubleSided = true
         for sz in [-wid * 0.28, wid * 0.28] {
-            let beam = SCNCone(topRadius: 0.35, bottomRadius: 3.4, height: 22); beam.radialSegmentCount = 10; beam.materials = [beamMat]
-            let bn = SCNNode(geometry: beam); bn.eulerAngles.z = .pi / 2; bn.position = SCNVector3(len * 0.5 + 11, 1.05, sz)
+            let beam = SCNCone(topRadius: 0.25, bottomRadius: 2.6, height: 18); beam.radialSegmentCount = 10; beam.materials = [beamMat]
+            let bn = SCNNode(geometry: beam); bn.eulerAngles.z = .pi / 2; bn.position = SCNVector3(len * 0.5 + 9, 0.72, sz)
             headlightNode.addChildNode(bn)
         }
         headlightNode.isHidden = true
@@ -1139,8 +1168,8 @@ final class Vice3DSceneController {
         let nitroNode = SCNNode()
         let flameMat = SCNMaterial(); flameMat.diffuse.contents = nsColor("#3FF2FF"); flameMat.emission.contents = nsColor("#3FF2FF"); flameMat.lightingModel = .constant
         for sz in [-wid * 0.24, wid * 0.24] {
-            let cone = SCNCone(topRadius: 0.05, bottomRadius: 0.68, height: 4.6); cone.radialSegmentCount = 8; cone.materials = [flameMat]
-            let fn = SCNNode(geometry: cone); fn.eulerAngles.z = .pi / 2; fn.position = SCNVector3(-len * 0.5 - 2.3, 0.92, sz)
+            let cone = SCNCone(topRadius: 0.04, bottomRadius: 0.42, height: 3.0); cone.radialSegmentCount = 8; cone.materials = [flameMat]
+            let fn = SCNNode(geometry: cone); fn.eulerAngles.z = .pi / 2; fn.position = SCNVector3(-len * 0.5 - 1.5, 0.60, sz)
             nitroNode.addChildNode(fn)
         }
         nitroNode.isHidden = true
@@ -1149,10 +1178,10 @@ final class Vice3DSceneController {
         var sirenL: SCNNode?
         var sirenR: SCNNode?
         if v.kind.isLawEnforcement {
-            let barY: CGFloat = v.kind == .swat ? (chassisH + 2.95) : (chassisH + 2.05)
+            let barY: CGFloat = v.kind == .swat ? (chassisH + 1.92) : (chassisH + 1.32)
             let barX: CGFloat = v.kind == .swat ? (len * 0.18) : 0
-            let sl = SCNNode(geometry: SCNBox(width: 0.95, height: 0.55, length: wid * 0.34, chamferRadius: 0.1)); sl.position = SCNVector3(barX, barY, -wid * 0.20)
-            let sr = SCNNode(geometry: SCNBox(width: 0.95, height: 0.55, length: wid * 0.34, chamferRadius: 0.1)); sr.position = SCNVector3(barX, barY, wid * 0.20)
+            let sl = SCNNode(geometry: SCNBox(width: 0.62, height: 0.36, length: wid * 0.34, chamferRadius: 0.08)); sl.position = SCNVector3(barX, barY, -wid * 0.20)
+            let sr = SCNNode(geometry: SCNBox(width: 0.62, height: 0.36, length: wid * 0.34, chamferRadius: 0.08)); sr.position = SCNVector3(barX, barY, wid * 0.20)
             chassisPivot.addChildNode(sl); chassisPivot.addChildNode(sr)
             sirenL = sl; sirenR = sr
         }
@@ -1207,7 +1236,7 @@ final class Vice3DSceneController {
 
     private func makePedRig(shirtHex: String, hairHex: String, isPlayer: Bool) -> (root: SCNNode, leftLeg: SCNNode, rightLeg: SCNNode, weaponBar: SCNNode) {
         let root = SCNNode()
-        let scale: CGFloat = isPlayer ? 1.15 : 1.0
+        let scale: CGFloat = isPlayer ? 0.78 : 0.68
 
         let sh = SCNPlane(width: 2.6 * scale, height: 2.6 * scale)
         sh.firstMaterial?.diffuse.contents = contactShadowTex; sh.firstMaterial?.writesToDepthBuffer = false
@@ -1522,7 +1551,7 @@ final class Vice3DSceneController {
             if showArrow {
                 let toTarget = m.targetPos - engine.player.pos
                 let targetAng = atan2(toTarget.y, toTarget.x)
-                let hoverY = Double(engine.currentVehicle?.heightZ ?? 0) + 27.0 + sin(engine.worldTime * 4.5) * 1.4
+                let hoverY = Double(engine.currentVehicle?.heightZ ?? 0) + 23.0 + sin(engine.worldTime * 4.5) * 1.0
                 guidanceArrowNode.position = pos3D(engine.player.pos, y: hoverY)
                 guidanceArrowNode.eulerAngles.y = CGFloat(-targetAng)
                 guidanceArrowMat.diffuse.contents = col
@@ -1591,9 +1620,9 @@ final class Vice3DSceneController {
             if i < count {
                 let pt = engine.particles[i]
                 let alpha = CGFloat(max(0, pt.life / max(0.01, pt.maxLife)))
-                let sz = CGFloat(pt.size) * 0.16
+                let sz = CGFloat(pt.size) * 0.068
                 node.isHidden = false
-                let liftY = (1.0 - Double(alpha)) * 22.0 + 4.0
+                let liftY = (1.0 - Double(alpha)) * 4.2 + 2.2
                 node.position = pos3D(pt.pos, y: liftY)
                 node.scale = SCNVector3(sz, sz, sz)
                 node.opacity = alpha * 0.85
@@ -1641,26 +1670,26 @@ final class Vice3DSceneController {
 
         switch engine.cameraMode {
         case .chase3D:
-            let dist: CGFloat = (engine.player.vehicleID != nil ? 17.5 : 12.5) + nitroBoost * 3.2
-            let height: CGFloat = (engine.player.vehicleID != nil ? 5.8 : 4.6) + targetHeight * 0.55
+            let dist: CGFloat = (engine.player.vehicleID != nil ? 11.4 : 8.2) + nitroBoost * 2.2
+            let height: CGFloat = (engine.player.vehicleID != nil ? 4.0 : 3.2) + targetHeight * 0.55
             cameraNode.position = SCNVector3(px - fwdX * dist + shakeX, height + shakeY, pz - fwdZ * dist)
-            cameraNode.look(at: SCNVector3(px + fwdX * 32.0, 3.8 + targetHeight * 0.65, pz + fwdZ * 32.0))
+            cameraNode.look(at: SCNVector3(px + fwdX * 24.0, 2.2 + targetHeight * 0.65, pz + fwdZ * 24.0))
             cameraNode.camera?.fieldOfView = 64 + nitroBoost * 8.0
 
         case .hood3D:
-            let fwdOff: CGFloat = engine.player.vehicleID != nil ? 1.8 : 0.8
-            let eyeY: CGFloat = (engine.player.vehicleID != nil ? 3.5 : 3.9) + targetHeight
+            let fwdOff: CGFloat = engine.player.vehicleID != nil ? 1.2 : 0.6
+            let eyeY: CGFloat = (engine.player.vehicleID != nil ? 2.2 : 2.6) + targetHeight
             let carFwdX = CGFloat(cos(engine.player.angle))
             let carFwdZ = CGFloat(sin(engine.player.angle))
             cameraNode.position = SCNVector3(px + carFwdX * fwdOff + shakeX * 0.4, eyeY + shakeY * 0.4, pz + carFwdZ * fwdOff)
-            cameraNode.look(at: SCNVector3(px + carFwdX * 55.0, eyeY - 0.5, pz + carFwdZ * 55.0))
+            cameraNode.look(at: SCNVector3(px + carFwdX * 48.0, eyeY - 0.3, pz + carFwdZ * 48.0))
             cameraNode.camera?.fieldOfView = 72 + nitroBoost * 9.0
 
         case .wideChase3D:
-            let dist: CGFloat = 24.5 + nitroBoost * 4.0
-            let height: CGFloat = 8.4 + targetHeight * 0.55
+            let dist: CGFloat = 17.5 + nitroBoost * 3.0
+            let height: CGFloat = 6.2 + targetHeight * 0.55
             cameraNode.position = SCNVector3(px - fwdX * dist + shakeX, height + shakeY, pz - fwdZ * dist)
-            cameraNode.look(at: SCNVector3(px + fwdX * 28.0, 3.6 + targetHeight * 0.65, pz + fwdZ * 28.0))
+            cameraNode.look(at: SCNVector3(px + fwdX * 24.0, 2.4 + targetHeight * 0.65, pz + fwdZ * 24.0))
             cameraNode.camera?.fieldOfView = 62 + nitroBoost * 7.0
         }
     }

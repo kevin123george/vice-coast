@@ -4,6 +4,7 @@ import SceneKit
 import SwiftUI
 
 /// Live 60fps Metal-backed Retro 3D SceneKit Viewport for Vice Coast
+/// Driven directly by ViceGameEngine's 60Hz loop (never throttled or frozen by SwiftUI view diffing!).
 struct Vice3DViewport: NSViewRepresentable {
     let engine: ViceGameEngine
 
@@ -18,21 +19,32 @@ struct Vice3DViewport: NSViewRepresentable {
         view.allowsCameraControl = false
         view.autoenablesDefaultLighting = false
         view.antialiasingMode = .multisampling2X
-        view.rendersContinuously = false
-        view.isPlaying = false
+        view.preferredFramesPerSecond = 60
+        view.isPlaying = true
+        view.rendersContinuously = true
         view.backgroundColor = NSColor(srgbRed: 0.04, green: 0.07, blue: 0.14, alpha: 1)
-        context.coordinator.controller.sync(engine: engine)
+
+        let controller = context.coordinator.controller
+        controller.sync(engine: engine)
+        engine.onFrameStepped = { [weak controller, weak engine, weak view] in
+            guard let controller, let engine else { return }
+            SCNTransaction.begin()
+            SCNTransaction.disableActions = true
+            SCNTransaction.animationDuration = 0
+            controller.sync(engine: engine)
+            SCNTransaction.commit()
+            view?.needsDisplay = true
+        }
         return view
     }
 
     func updateNSView(_ nsView: SCNView, context: Context) {
-        let _ = engine.frameTick
-        SCNTransaction.begin()
-        SCNTransaction.disableActions = true
-        SCNTransaction.animationDuration = 0
-        context.coordinator.controller.sync(engine: engine)
-        SCNTransaction.commit()
-        nsView.needsDisplay = true
+        // 60Hz sync is driven directly by engine.onFrameStepped — keep updateNSView zero-overhead!
+    }
+
+    static func dismantleNSView(_ nsView: SCNView, coordinator: Coordinator) {
+        nsView.isPlaying = false
+        nsView.rendersContinuously = false
     }
 
     @MainActor
