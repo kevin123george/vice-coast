@@ -78,7 +78,7 @@ struct MainView: View {
                                         endPoint: .trailing
                                     )
                                 )
-                            Text("BY ATELIER ASTRA")
+                            Text("BAMBERG · BY ATELIER ASTRA")
                                 .font(.system(size: 7.5, weight: .bold, design: .rounded))
                                 .tracking(1.1)
                                 .foregroundStyle(Color(hex: "#3FF2FF").opacity(0.82))
@@ -424,7 +424,7 @@ struct MainView: View {
                         )
                         .shadow(color: Color(hex: "#FF5E9C").opacity(0.55), radius: 18, y: 4)
 
-                    Text("RETRO 3D VICE BEACH · NITRO TURBO · NEON NIGHT · 3 RADIO STATIONS")
+                    Text("RETRO 3D BAMBERG ALTSTADT · ALTES RATHAUS · DOM · NITRO SANDBOX")
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .tracking(1.2)
                         .foregroundStyle(Color.white.opacity(0.86))
@@ -436,7 +436,7 @@ struct MainView: View {
                     HStack(spacing: 10) {
                         Image(systemName: "play.fill")
                             .font(.system(size: 15, weight: .bold))
-                        Text("CRUISE OCEAN DRIVE")
+                        Text("CRUISE BAMBERG")
                             .font(.system(size: 15, weight: .black, design: .monospaced))
                             .tracking(1.4)
                     }
@@ -475,7 +475,7 @@ struct MainView: View {
                         .foregroundStyle(Color(hex: "#FFB45E"))
                 }
 
-                Text("Calm things, carefully made — except when drifting through Neon Night at 150 MPH.")
+                Text("Calm things, carefully made — except when drifting past Altes Rathaus at 150 MPH.")
                     .font(.system(size: 11.5, design: .serif))
                     .italic()
                     .foregroundStyle(Color.white.opacity(0.58))
@@ -664,63 +664,82 @@ private struct ViceRadarMinimap: View {
     var body: some View {
         let _ = engine.frameTick
         Canvas { ctx, size in
-            let sx = size.width / CityWorld.width
-            let sy = size.height / CityWorld.height
-
-            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(hex: "#12222E")))
-            ctx.fill(
-                Path(CGRect(x: CityWorld.beachSandX * sx, y: 0, width: (CityWorld.oceanWaterX - CityWorld.beachSandX) * sx, height: size.height)),
-                with: .color(Color(hex: "#D9B97E").opacity(0.75))
-            )
-            ctx.fill(
-                Path(CGRect(x: CityWorld.oceanWaterX * sx, y: 0, width: size.width, height: size.height)),
-                with: .color(Color(hex: "#1CA8BE").opacity(0.80))
-            )
-
-            for rx in CityWorld.verticalRoadXs {
-                ctx.fill(Path(CGRect(x: (rx - 64) * sx, y: 176 * sy, width: 128 * sx, height: (CityWorld.height - 352) * sy)), with: .color(Color.white.opacity(0.18)))
-            }
-            for ry in CityWorld.horizontalRoadYs {
-                ctx.fill(Path(CGRect(x: 176 * sx, y: (ry - 64) * sy, width: 1868 * sx, height: 128 * sy)), with: .color(Color.white.opacity(0.18)))
+            // Center radar around historic Bamberg Altstadt core (x: 1100..4400, y: 1100..4600)
+            let minX = 950.0, maxX = 4550.0
+            let minY = 1050.0, maxY = 4650.0
+            func pt(_ v: Vec2) -> CGPoint {
+                CGPoint(
+                    x: (v.x - minX) / (maxX - minX) * size.width,
+                    y: (v.y - minY) / (maxY - minY) * size.height
+                )
             }
 
-            let sp = CGPoint(x: CityWorld.sprayShopRect.midX * sx, y: CityWorld.sprayShopRect.midY * sy)
+            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(hex: "#101E2B")))
+
+            // Real Bamberg Regnitz River polygons & polyline!
+            for ring in engine.world.waterPolygons where ring.count >= 3 {
+                var p = Path()
+                for (i, v) in ring.enumerated() {
+                    if i == 0 { p.move(to: pt(v)) } else { p.addLine(to: pt(v)) }
+                }
+                p.closeSubpath()
+                ctx.fill(p, with: .color(Color(hex: "#1CA8BE").opacity(0.72)))
+            }
+            if engine.world.riverPolyline.count >= 2 {
+                var rp = Path()
+                for (i, v) in engine.world.riverPolyline.enumerated() {
+                    if i == 0 { rp.move(to: pt(v)) } else { rp.addLine(to: pt(v)) }
+                }
+                ctx.stroke(rp, with: .color(Color(hex: "#3FF2FF").opacity(0.55)), style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
+            }
+
+            // Real 190 Bamberg OSM streets!
+            for road in engine.world.roads where road.points.count >= 2 {
+                var sp = Path()
+                for (i, v) in road.points.enumerated() {
+                    if i == 0 { sp.move(to: pt(v)) } else { sp.addLine(to: pt(v)) }
+                }
+                ctx.stroke(sp, with: .color(Color.white.opacity(0.24)), lineWidth: 1.3)
+            }
+
+            // Pay 'n' Spray dot (amber)
+            let sp = pt(Vec2(x: CityWorld.sprayShopRect.midX, y: CityWorld.sprayShopRect.midY))
             ctx.fill(Path(ellipseIn: CGRect(x: sp.x - 3.5, y: sp.y - 3.5, width: 7, height: 7)), with: .color(Color(hex: "#FFB45E")))
 
+            // Golden Atelier Astra Trophies at Bamberg landmarks
             for pk in engine.pickups where pk.kind == .astraTrophy && !pk.collectedForever {
-                let p = CGPoint(x: pk.pos.x * sx, y: pk.pos.y * sy)
+                let p = pt(pk.pos)
                 ctx.fill(Path(ellipseIn: CGRect(x: p.x - 1.8, y: p.y - 1.8, width: 3.6, height: 3.6)), with: .color(Color(hex: "#FFB45E")))
             }
 
             for t in engine.speedTraps {
-                let p = CGPoint(x: t.pos.x * sx, y: t.pos.y * sy)
+                let p = pt(t.pos)
                 ctx.fill(Path(CGRect(x: p.x - 2, y: p.y - 2, width: 4, height: 4)), with: .color(Color(hex: "#FF5E9C")))
             }
 
             if let m = engine.activeMission {
-                let mp = CGPoint(x: m.targetPos.x * sx, y: m.targetPos.y * sy)
+                let mp = pt(m.targetPos)
                 let r = 4.0 + 2.0 * sin(engine.worldTime * 6.0)
                 ctx.fill(Path(ellipseIn: CGRect(x: mp.x - r, y: mp.y - r, width: r * 2, height: r * 2)), with: .color(Color(hex: "#3FF2FF")))
             }
 
             let flashRed = sin(engine.worldTime * 14.0) >= 0
             for v in engine.vehicles where v.isPoliceAI && !v.isWrecked {
-                let cp = CGPoint(x: v.pos.x * sx, y: v.pos.y * sy)
+                let cp = pt(v.pos)
                 ctx.fill(
                     Path(ellipseIn: CGRect(x: cp.x - 3, y: cp.y - 3, width: 6, height: 6)),
                     with: .color(flashRed ? Color(hex: "#FF3B5C") : Color(hex: "#2B9BFF"))
                 )
             }
 
-            // VCPD Chopper indicator (flashing cyan/white cross)
             if engine.chopper.active {
-                let hp = CGPoint(x: engine.chopper.pos.x * sx, y: engine.chopper.pos.y * sy)
+                let hp = pt(engine.chopper.pos)
                 ctx.fill(Path(CGRect(x: hp.x - 4.5, y: hp.y - 1.2, width: 9, height: 2.4)), with: .color(.white))
                 ctx.fill(Path(CGRect(x: hp.x - 1.2, y: hp.y - 4.5, width: 2.4, height: 9)), with: .color(Color(hex: "#3FF2FF")))
             }
 
             // Player triangle
-            let pp = CGPoint(x: engine.player.pos.x * sx, y: engine.player.pos.y * sy)
+            let pp = pt(engine.player.pos)
             var pCtx = ctx
             pCtx.translateBy(x: pp.x, y: pp.y)
             pCtx.rotate(by: .radians(engine.player.angle))

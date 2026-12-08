@@ -32,7 +32,7 @@ final class ViceGameEngine {
     var crtScanlines: Bool = true
 
     // Entities
-    var player = PlayerState(pos: Vec2(x: 1965, y: 1200))
+    var player = PlayerState(pos: CityWorld.playerSpawnPos)
     var vehicles: [Vehicle] = []
     var pedestrians: [Pedestrian] = []
     var streetProps: [StreetProp] = []
@@ -48,8 +48,8 @@ final class ViceGameEngine {
     var banner: FloatingBanner?
 
     // Camera & Screen FX
-    var cameraPos = Vec2(x: 1940, y: 1180)
-    var cameraYaw: Double = -.pi / 2 // smooth 3D chase heading in radians
+    var cameraPos = CityWorld.playerSpawnPos
+    var cameraYaw: Double = CityWorld.playerSpawnAngle // smooth 3D chase heading in radians
     var cameraZoom: Double = 1.0
     var screenShake: Double = 0
     var speedFlashAlpha: Double = 0
@@ -124,8 +124,8 @@ final class ViceGameEngine {
         resetWorldEntities()
         screenState = .playing
         showBanner(
-            title: "WELCOME TO VICE COAST",
-            subtitle: "SHIFT NITRO · J FIRE · N NIGHT MODE · M RADIO",
+            title: "WELCOME TO BAMBERG",
+            subtitle: "ALTES RATHAUS AHEAD · SHIFT NITRO · G SWAP CAR · N NIGHT",
             accentHex: "#3FF2FF",
             duration: 3.6
         )
@@ -183,16 +183,17 @@ final class ViceGameEngine {
 
         let prevHigh = player.highScore
         let prevCash = screenState == .title ? 500 : max(500, Int(Double(player.cash) * 0.85))
-        player = PlayerState(pos: Vec2(x: 1965, y: 1200))
+        player = PlayerState(pos: CityWorld.playerSpawnPos)
+        player.angle = CityWorld.playerSpawnAngle
         player.highScore = prevHigh
         player.cash = prevCash
 
-        // Spawn Player's signature turquoise Palm Spider convertible right on Ocean Drive!
+        // Spawn Player's signature turquoise Palm Spider convertible on Grüner Markt facing Altes Rathaus & Bamberger Dom!
         var starterCar = Vehicle(
             id: UUID(),
             kind: .palmSpider,
-            pos: Vec2(x: 1965, y: 1200),
-            angle: -.pi / 2,
+            pos: CityWorld.playerSpawnPos,
+            angle: CityWorld.playerSpawnAngle,
             colorHex: "#3FF2FF",
             health: 100,
             isPlayerOwned: true
@@ -202,35 +203,39 @@ final class ViceGameEngine {
 
         var spawned: [Vehicle] = [starterCar]
 
-        // Parked exotic cars around iconic landmarks ready to steal!
+        // Parked exotic rides around iconic Bamberg landmarks ready to steal!
         let parkedSpecs: [(VehicleKind, Double, Double, Double, String)] = [
-            (.cheetah, 1930, 680, -.pi / 2, "#FF5E9C"),
-            (.starlightGT, 1345, 720, 0, "#A78BFA"),
-            (.muscle, 770, 950, .pi / 2, "#FFB45E"),
-            (.viceCab, 1460, 1420, .pi, "#FFD15C"),
-            (.cheetah, 395, 1410, 0, "#3FF2FF"),
-            (.palmSpider, 1930, 1740, -.pi / 2, "#FF75B5"),
-            (.police, 855, 420, .pi / 2, "#F2FAFF"),
-            (.interceptor, 1440, 320, 0, "#182235")
+            (.cheetah, 3710, 2020, 2.4, "#FF5E9C"),        // Maxplatz
+            (.starlightGT, 2670, 2510, 0.1, "#A78BFA"),    // Schlenkerla
+            (.muscle, 1930, 2910, -0.4, "#FFB45E"),        // Bamberger Dom
+            (.viceCab, 3360, 2360, 2.5, "#FFD15C"),        // Untere Brücke
+            (.cheetah, 2310, 1650, 0.6, "#3FF2FF"),        // Klein-Venedig
+            (.palmSpider, 3650, 4240, -1.4, "#FF75B5"),    // Concordia
+            (.police, 3840, 1940, 2.9, "#F2FAFF"),         // Near Pay 'n' Spray
+            (.interceptor, 1620, 2340, 0.3, "#182235")     // Rosengarten
         ]
         for (kind, x, y, ang, hex) in parkedSpecs {
             spawned.append(Vehicle(id: UUID(), kind: kind, pos: Vec2(x: x, y: y), angle: ang, colorHex: hex, health: kind.baseHealth))
         }
 
-        // Cruising AI Traffic along avenues
+        // Cruising AI Traffic on real Bamberg streets!
         for i in 0..<14 {
             spawned.append(makeTrafficVehicle(seed: i))
         }
         vehicles = spawned
 
-        // Strolling 80s pedestrians on boardwalk, beach & sidewalks
+        // Strolling Bamberg Altstadt pedestrians around Maxplatz, Untere Brücke, Domberg & Klein-Venedig
         let shirts = ["#FF5E9C", "#3FF2FF", "#FFD15C", "#FFB45E", "#A78BFA", "#7CF5D4", "#FFFFFF"]
         let hairs = ["#2A1A1F", "#F2C14E", "#5C3A21", "#1B1B2F"]
+        let pedZones: [(Double, Double)] = [
+            (3720, 2000), (3550, 2180), (3310, 2410), (2630, 2520),
+            (1910, 2920), (1560, 2340), (2290, 1620), (3660, 4240)
+        ]
         var peds: [Pedestrian] = []
         for i in 0..<28 {
-            let onBeach = i < 12
-            let px: Double = onBeach ? (2125.0 + Double((i * 37) % 180)) : (315.0 + Double((i * 173) % 1620))
-            let py: Double = 280.0 + Double((i * 197) % 1600)
+            let base = pedZones[i % pedZones.count]
+            let px = base.0 + Double(((i * 37) % 120) - 60)
+            let py = base.1 + Double(((i * 53) % 120) - 60)
             peds.append(
                 Pedestrian(
                     id: UUID(),
@@ -246,7 +251,7 @@ final class ViceGameEngine {
         pedestrians = peds
 
         cameraPos = player.pos
-        cameraYaw = -.pi / 2
+        cameraYaw = CityWorld.playerSpawnAngle
         cameraZoom = 1.0
         missionIndex = 0
         assignNextMission()
@@ -255,26 +260,24 @@ final class ViceGameEngine {
     private func makeTrafficVehicle(seed i: Int) -> Vehicle {
         let trafficKinds: [VehicleKind] = [.viceCab, .palmSpider, .muscle, .cheetah, .starlightGT]
         let trafficColors = ["#FF5E9C", "#FFD15C", "#3FF2FF", "#FFB45E", "#A78BFA", "#7CF5D4", "#FFF5E4"]
-        let vertical = i % 2 == 0
         let kind = trafficKinds[i % trafficKinds.count]
         let color = trafficColors[(i * 3) % trafficColors.count]
-        if vertical {
-            let rx = CityWorld.verticalRoadXs[i % CityWorld.verticalRoadXs.count]
-            let dir: Double = (i % 4 < 2) ? .pi / 2 : -.pi / 2
-            let laneOffset: Double = dir > 0 ? -24 : 24
-            let py = 320.0 + Double((i * 217) % 1500)
-            var v = Vehicle(id: UUID(), kind: kind, pos: Vec2(x: rx + laneOffset, y: py), angle: dir, colorHex: color, health: kind.baseHealth, isTrafficAI: true)
-            v.aiTargetSpeed = 120 + Double((i * 19) % 75)
-            return v
-        } else {
-            let ry = CityWorld.horizontalRoadYs[i % CityWorld.horizontalRoadYs.count]
-            let dir: Double = (i % 4 < 2) ? 0 : .pi
-            let laneOffset: Double = dir == 0 ? 24 : -24
-            let px = 340.0 + Double((i * 251) % 1500)
-            var v = Vehicle(id: UUID(), kind: kind, pos: Vec2(x: px, y: ry + laneOffset), angle: dir, colorHex: color, health: kind.baseHealth, isTrafficAI: true)
-            v.aiTargetSpeed = 120 + Double((i * 23) % 75)
+
+        // Spawn onto real Bamberg OSM street segments!
+        let validRoads = world.roads.filter { $0.points.count >= 2 }
+        if !validRoads.isEmpty {
+            let road = validRoads[abs(i * 7) % validRoads.count]
+            let segIdx = abs(i * 3) % max(1, road.points.count - 1)
+            let a = road.points[segIdx]
+            let b = road.points[min(road.points.count - 1, segIdx + 1)]
+            let ang = atan2(b.y - a.y, b.x - a.x)
+            var v = Vehicle(id: UUID(), kind: kind, pos: (a + b) * 0.5, angle: ang, colorHex: color, health: kind.baseHealth, isTrafficAI: true)
+            v.aiTargetSpeed = 115 + Double((i * 19) % 65)
             return v
         }
+        var fallback = Vehicle(id: UUID(), kind: kind, pos: Vec2(x: 3420, y: 2350), angle: 2.48, colorHex: color, health: kind.baseHealth, isTrafficAI: true)
+        fallback.aiTargetSpeed = 130
+        return fallback
     }
 
     // MARK: - Keyboard Input (Zero-Latency NSEvent)
@@ -580,8 +583,8 @@ final class ViceGameEngine {
 
         let oldPos = v.pos
         var nextPos = v.pos + v.vel * dt
-        nextPos.x = max(90, min(CityWorld.oceanWaterX - 30, nextPos.x))
-        nextPos.y = max(90, min(CityWorld.height - 90, nextPos.y))
+        nextPos.x = max(240, min(CityWorld.width - 240, nextPos.x))
+        nextPos.y = max(240, min(CityWorld.height - 240, nextPos.y))
 
         // Building collision
         if v.heightZ < 24, let hit = world.collidesWithBuilding(pos: nextPos, radius: 18) {
@@ -670,8 +673,8 @@ final class ViceGameEngine {
             let n = dir.normalized()
             let spd = sprint ? 205.0 : 132.0
             let next = Vec2(
-                x: max(70, min(CityWorld.oceanWaterX - 18, player.pos.x + n.x * spd * dt)),
-                y: max(70, min(CityWorld.height - 70, player.pos.y + n.y * spd * dt))
+                x: max(220, min(CityWorld.width - 220, player.pos.x + n.x * spd * dt)),
+                y: max(220, min(CityWorld.height - 220, player.pos.y + n.y * spd * dt))
             )
             if world.collidesWithBuilding(pos: next, radius: 10) == nil {
                 player.pos = next
@@ -1185,8 +1188,8 @@ final class ViceGameEngine {
         var fresh = Vehicle(
             id: UUID(),
             kind: .palmSpider,
-            pos: Vec2(x: 1965, y: 1200),
-            angle: -.pi / 2,
+            pos: CityWorld.playerSpawnPos,
+            angle: CityWorld.playerSpawnAngle,
             colorHex: "#3FF2FF",
             health: 100,
             isPlayerOwned: true
@@ -1195,10 +1198,12 @@ final class ViceGameEngine {
         vehicles.append(fresh)
         player.vehicleID = fresh.id
         player.pos = fresh.pos
+        player.angle = fresh.angle
+        cameraYaw = fresh.angle
         player.health = 100
         player.nitro = 100
         bustedProgress = 0
-        showBanner(title: "FRESH CONVERTIBLE", subtitle: "BACK ON OCEAN DRIVE · FULL NITRO", accentHex: "#3FF2FF", duration: 2.0)
+        showBanner(title: "FRESH CONVERTIBLE", subtitle: "BACK AT GRÜNER MARKT · FULL NITRO", accentHex: "#3FF2FF", duration: 2.0)
     }
 
     private func triggerWasted() {
@@ -1253,10 +1258,10 @@ final class ViceGameEngine {
                 }
             }
 
-            if next.x < 190 { v.angle = 0; next.x = 195 }
-            if next.x > 2030 { v.angle = .pi; next.x = 2025 }
-            if next.y < 190 { v.angle = .pi / 2; next.y = 195 }
-            if next.y > CityWorld.height - 190 { v.angle = -.pi / 2; next.y = CityWorld.height - 195 }
+            if next.x < 400 { v.angle = 0; next.x = 420 }
+            if next.x > CityWorld.width - 400 { v.angle = .pi; next.x = CityWorld.width - 420 }
+            if next.y < 400 { v.angle = .pi / 2; next.y = 420 }
+            if next.y > CityWorld.height - 400 { v.angle = -.pi / 2; next.y = CityWorld.height - 420 }
 
             if world.collidesWithBuilding(pos: next, radius: 17) != nil {
                 v.angle += .pi
@@ -1279,8 +1284,8 @@ final class ViceGameEngine {
             if policeSpawnTimer <= 0 {
                 policeSpawnTimer = 3.2
                 let spawnCandidates: [Vec2] = [
-                    Vec2(x: 240, y: 800), Vec2(x: 820, y: 240),
-                    Vec2(x: 1400, y: 1920), Vec2(x: 1980, y: 240), Vec2(x: 240, y: 1920)
+                    Vec2(x: 3740, y: 1995), Vec2(x: 1920, y: 2920),
+                    Vec2(x: 2300, y: 1620), Vec2(x: 3650, y: 4220), Vec2(x: 2630, y: 2520)
                 ]
                 let pick = spawnCandidates.max(by: { $0.distance(to: player.pos) < $1.distance(to: player.pos) }) ?? Vec2(x: 820, y: 240)
                 let ang = atan2(player.pos.y - pick.y, player.pos.x - pick.x)
@@ -1344,8 +1349,8 @@ final class ViceGameEngine {
                 v.speed *= 0.72
             } else {
                 v.pos = Vec2(
-                    x: max(110, min(CityWorld.oceanWaterX - 40, next.x)),
-                    y: max(110, min(CityWorld.height - 110, next.y))
+                    x: max(260, min(CityWorld.width - 260, next.x)),
+                    y: max(260, min(CityWorld.height - 260, next.y))
                 )
             }
             vehicles[idx] = v
@@ -1539,46 +1544,46 @@ final class ViceGameEngine {
         case 0:
             activeMission = ActiveMission(
                 kind: .heistEscape,
-                title: "SUNSET VAULT HEIST",
-                objective: "Grab the briefcase at Vice Vault, then escape to Ocean Pier",
-                targetPos: Vec2(x: 440, y: 270),
+                title: "DOMBERG VAULT HEIST",
+                objective: "Grab the briefcase at Bamberger Dom, then escape to Concordia",
+                targetPos: Vec2(x: 1930, y: 2910),
                 rewardCash: 1200,
-                timeRemaining: 75,
+                timeRemaining: 80,
                 stage: 0,
-                secondaryTarget: Vec2(x: 1980, y: 1860)
+                secondaryTarget: Vec2(x: 3640, y: 4220)
             )
         case 1:
             activeMission = ActiveMission(
-                kind: .chaosRampage,
-                title: "OCEAN DRIVE RAMPAGE",
-                objective: "Smash props or blast cars (J) for 8 chaos points!",
-                targetPos: Vec2(x: 1980, y: 1080),
-                rewardCash: 1400,
+                kind: .vipTaxi,
+                title: "SCHLENKERLA EXPRESS",
+                objective: "Pick up the VIP keg at Schlenkerla → rush across Untere Brücke to Maxplatz",
+                targetPos: Vec2(x: 2640, y: 2520),
+                rewardCash: 950,
                 timeRemaining: 70,
+                stage: 0,
+                secondaryTarget: Vec2(x: 3740, y: 1995)
+            )
+        case 2:
+            activeMission = ActiveMission(
+                kind: .chaosRampage,
+                title: "ALTSTADT RAMPAGE",
+                objective: "Smash props or blast cars (J) around Altes Rathaus for 8 chaos points!",
+                targetPos: Vec2(x: 3340, y: 2390),
+                rewardCash: 1400,
+                timeRemaining: 75,
                 stage: 0,
                 secondaryTarget: nil,
                 progressCount: 0,
                 requiredCount: 8
             )
-        case 2:
-            activeMission = ActiveMission(
-                kind: .vipTaxi,
-                title: "VIP BEACH RUN",
-                objective: "Pick up VIP at Coral Palms → rush to Atelier Club",
-                targetPos: Vec2(x: 1920, y: 520),
-                rewardCash: 950,
-                timeRemaining: 65,
-                stage: 0,
-                secondaryTarget: Vec2(x: 300, y: 980)
-            )
         case 3:
             activeMission = ActiveMission(
                 kind: .speedBlitz,
-                title: "NITRO SPEED BLITZ",
-                objective: "Blast through 2 Speed Traps at 105+ MPH",
-                targetPos: Vec2(x: 1980, y: 1080),
+                title: "KLEIN-VENEDIG BLITZ",
+                objective: "Blast through 2 Bamberg Speed Traps at 95+ MPH",
+                targetPos: Vec2(x: 3340, y: 2390),
                 rewardCash: 1050,
-                timeRemaining: 75,
+                timeRemaining: 80,
                 stage: 0,
                 secondaryTarget: nil,
                 progressCount: 0,
@@ -1587,22 +1592,22 @@ final class ViceGameEngine {
         case 4:
             activeMission = ActiveMission(
                 kind: .stuntRun,
-                title: "HARBOR STUNT SHOW",
-                objective: "Launch off any Stunt Ramp at 65+ MPH",
-                targetPos: Vec2(x: 1122, y: 1920),
+                title: "REGNITZ RIVER JUMP",
+                objective: "Launch off any Bamberg Stunt Ramp at 65+ MPH",
+                targetPos: Vec2(x: 3393, y: 2487),
                 rewardCash: 900,
-                timeRemaining: 60,
+                timeRemaining: 65,
                 stage: 0,
                 secondaryTarget: nil
             )
         default:
             activeMission = ActiveMission(
                 kind: .hotDelivery,
-                title: "MIDNIGHT CASSETTE",
-                objective: "Deliver the synth master tape to Flamingo Plaza",
-                targetPos: Vec2(x: 1110, y: 270),
+                title: "ROSENGARTEN CASSETTE",
+                objective: "Deliver the synth master tape up to Rosengarten Pavilion",
+                targetPos: Vec2(x: 1540, y: 2310),
                 rewardCash: 1000,
-                timeRemaining: 60,
+                timeRemaining: 70,
                 stage: 0,
                 secondaryTarget: nil
             )

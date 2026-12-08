@@ -425,11 +425,69 @@ struct BuildingBlock: Identifiable, Sendable {
     let id: String
     let name: String?
     let rect: CGRect
-    let height: Double // 2.5D parallax extrusion height
+    let height: Double // building height
     let roofHex: String
     let wallHex: String
     let neonTrimHex: String
     let hasPool: Bool
+    var isHalfTimbered: Bool = false
+    var isGabled: Bool = true
+}
+
+enum BambergLandmarkKind: String, CaseIterable, Sendable {
+    case rathaus
+    case dom
+    case venedig
+    case schlenkerla
+    case rosengarten
+    case concordia
+    case neueResidenz = "neue_residenz"
+    case maxplatz
+
+    var displayName: String {
+        switch self {
+        case .rathaus: "ALTES RATHAUS"
+        case .dom: "BAMBERGER DOM"
+        case .venedig: "KLEIN-VENEDIG"
+        case .schlenkerla: "SCHLENKERLA"
+        case .rosengarten: "ROSENGARTEN"
+        case .concordia: "CONCORDIA"
+        case .neueResidenz: "NEUE RESIDENZ"
+        case .maxplatz: "MAXPLATZ"
+        }
+    }
+
+    var accentHex: String {
+        switch self {
+        case .rathaus: "#FFB45E"
+        case .dom: "#3FF2FF"
+        case .venedig: "#FF5E9C"
+        case .schlenkerla: "#FFB45E"
+        case .rosengarten: "#7CF5D4"
+        case .concordia: "#FFD15C"
+        case .neueResidenz: "#A78BFA"
+        case .maxplatz: "#3FF2FF"
+        }
+    }
+}
+
+struct BambergLandmark: Identifiable, Sendable {
+    let id: String
+    let kind: BambergLandmarkKind
+    let pos: Vec2
+    let size: Vec2
+    let yaw: Double
+}
+
+struct BambergRoad: Sendable {
+    let points: [Vec2]
+    let width: Double
+}
+
+struct BambergBridge: Sendable {
+    let name: String
+    let points: [Vec2]
+    let halfWidth: Double
 }
 
 struct PalmTree: Identifiable, Sendable {

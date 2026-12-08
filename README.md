@@ -1,25 +1,28 @@
-# Vice Coast — an Atelier Astra game
+# Vice Coast — Bamberg Retro 3D Edition (an Atelier Astra game)
 
-*Retro PS1/PS2 Low-Poly 3D Vice Beach · Third-Person Chase Cam · Neon Night · 3 Synthwave Radio Stations.*
+*Real OpenStreetMap Bamberg Altstadt · Altes Rathaus · Bamberger Dom · Klein-Venedig · Street-Level Retro 3D GTA Sandbox.*
 
-**Vice Coast** is a native macOS retro 3D GTA-inspired coastal sandbox built in Swift 6, Metal-backed `SceneKit`, SwiftUI HUD, and a real-time procedural `AVAudioEngine` synth — zero external dependencies.
+**Vice Coast** is a native macOS retro 3D GTA-inspired sandbox modeled directly after **Bamberg** using the real OpenStreetMap layout & landmarks from *Little Bamberg* — built in Swift 6, Metal-backed `SceneKit`, SwiftUI HUD, and a real-time procedural `AVAudioEngine` synth with zero external dependencies.
 
-![Vice Coast 3D Neon Night](docs/screenshots/vice-night.png)
+![Vice Coast Bamberg Neon Night](docs/screenshots/vice-night.png)
 
-## What's in v3.0 — Retro 3D Edition
-- **Real Low-Poly 3D Vice Beach City (Metal `SceneKit`)**: Cruise palm-lined 3D Ocean Drive past towering pastel Art-Deco skyscrapers with procedural pixel-art window facades, glowing rooftop neon signs & pools, angled 3D wedge stunt ramps, neon speed trap arches, and an interactive **Pay 'n' Spray** garage bay against a shimmering turquoise Atlantic and giant 80s Outrun horizon sun.
-- **3 Street-Level 3D Cameras (`V`)**:
-  - `3D CHASE` — Street-level GTA Vice City third-person behind-the-bumper chase camera
-  - `3D HOOD` — First-person windshield / hood street racing cam
-  - `3D WIDE` — Cinematic wide third-person 3D chase cam
-- **Dynamic Sunny / Sunset / Neon Night Mode (`N`)**: Blazing emissive skyscraper windows & neon roof collars, glowing streetlamp pools, 3D headlight beams, and wet-asphalt VCPD siren glow.
-- **3 Procedural 80s Radio Stations (`M` / `Tab`)**: `VICE FM 86.4` (112 BPM Outrun), `PALM GROOVE 98.1` (104 BPM Miami Disco-Funk), and `NIGHTDRIVE 104.7` (126 BPM Darksynth).
-- **8 Sculpted Low-Poly 3D Vehicles + Nitro Turbo (`Shift`)**: Palm Spider open-top convertible, Cheetah '86 wedge supercar, Starlight GT, Vice Cab, Sunset GT, VCPD Cruiser, VCPD Turbo Interceptor, and armored VCPD Enforcer SWAT van — with twin cyan 3D afterburner flame cones and drift-recharged `N2O`.
-- **Arcade Weapons, 3D Explosions, Destructible Props & 5-Star VCPD Chopper (`J` / `1`–`3`)**: Plasma SMG, Neon Rockets, bouncing 3D Pulse Grenades, fire hydrant fountains, smashable streetlamps & beach umbrellas, `×2`–`×8` combo multiplier, and a hovering 3D **VCPD Helicopter** with a volumetric searchlight cone.
+## Real Bamberg 3D World (v4.0)
+- **Authentic Bamberg OSM Map**: Loaded directly from real OpenStreetMap Bamberg data — **190 real streets**, **20 named Regnitz bridges** (*Untere Brücke*, *Obere Brücke*, *Bischofsmühlbrücke*, *Nonnenbrücke*, *Geyerswörthbrücke*, *Markusstraße*), the curving **Regnitz River**, and **260 Franconian Fachwerk & Baroque Altstadt houses** with pitched terracotta roofs.
+- **8 Bespoke Low-Poly 3D Bamberg Landmarks**:
+  - **Altes Rathaus** (island pier in the Regnitz, frescoed baroque body, copper onion-dome gate tower & half-timbered Rottmeisterhaus)
+  - **Bamberger Dom** (monumental Romanesque nave & four towering green copper spires)
+  - **Klein-Venedig** (colorful half-timbered fishermen's houses with river balconies)
+  - **Schlenkerla** (historic dark half-timbered Rauchbier tavern with hanging golden sign)
+  - **Rosengarten** (baroque rose beds, fountain & copper-domed pavilion)
+  - **Wasserschloss Concordia** (ochre baroque river palace)
+  - **Neue Residenz** & **Maxplatz** (*Maximiliansbrunnen* plaza)
+- **3 Street-Level 3D Cameras (`V`)**: `3D CHASE` (classic GTA Vice City behind-the-bumper), `3D HOOD` (first-person windshield), and `3D WIDE`.
+- **Sunny Bavarian Day / Golden Franconian Sunset / Neon Night (`N`)**: Glowing Fachwerk & hotel windows, 3D car headlights, neon underglow, streetlamp pools, twinkling night starfield, and a sweeping **VCPD Police Chopper** spotlight over the Regnitz.
+- **Full Sandbox Arsenal & Juice**: 8 swappable 3D rides (`G`), Nitro Turbo (`Shift`), drift body roll & 3D asphalt skid marks (`Space`), live Drift Cash banking, Plasma SMG / Neon Rockets / Pulse Grenades (`J` / `1`–`3`), 24 spinning 3D pickups (including 8 golden Atelier Astra Trophies — one at each Bamberg landmark!), 3 procedural 80s synthwave radio stations (`M` / `Tab`), and 6 Bamberg missions (*Domberg Vault Heist*, *Schlenkerla Express*, *Altstadt Rampage*, *Klein-Venedig Blitz*, *Regnitz River Jump*, *Rosengarten Cassette*).
 
-![Vice Coast 3D Sunny Ocean Drive](docs/screenshots/vice-action.png)
+![Vice Coast Bamberg Sunny Action](docs/screenshots/vice-action.png)
 
-![Vice Coast 3D Title Screen](docs/screenshots/vice-title.png)
+![Vice Coast Bamberg Title Screen](docs/screenshots/vice-title.png)
 
 ## Controls
 
@@ -27,14 +30,15 @@
 | --- | --- |
 | `WASD` / `Arrow Keys` | Drive / Steer / Run on foot |
 | `Shift` | **Nitro Turbo Boost** (in car) / Sprint (on foot) |
-| `Space` | Handbrake drift (fast Nitro recharge) |
-| `V` | Cycle **3D Chase / 3D Drift / 3D Retro** camera |
+| `Space` | Handbrake drift (3D skid marks + Drift Cash + Nitro recharge) |
+| `G` | **Quick Garage** — swap through all 8 3D vehicles |
+| `V` | Cycle **3D Chase / 3D Hood / 3D Wide** camera |
 | `J` or `X` | Fire active weapon |
 | `1` / `2` / `3` / `Q` | Select or cycle weapon (SMG / Rocket / Grenade) |
 | `F` / `E` / `Enter` | Steal / Enter / Exit vehicle |
 | `N` | Cycle **Sunny / Sunset / Neon Night** |
 | `M` / `Tab` | Cycle **3 Synthwave Radio Stations** |
-| `H` / `C` / `R` | Horn / CRT Scanlines / Respawn convertible |
+| `H` / `C` / `R` | Horn / CRT Scanlines / Respawn at Grüner Markt |
 
 ## Build & Install
 

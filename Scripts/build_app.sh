@@ -28,6 +28,13 @@ rm -rf "$APP_BUNDLE"
 mkdir -p "${APP_BUNDLE}/Contents/MacOS" "${APP_BUNDLE}/Contents/Resources"
 cp "$BIN_PATH" "${APP_BUNDLE}/Contents/MacOS/ViceCoast"
 cp "${BUILD_DIR}/AppIcon.icns" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
+cp "${ROOT_DIR}/Sources/ViceCoast/Resources/bamberg-map-data.json" "${APP_BUNDLE}/Contents/Resources/bamberg-map-data.json"
+cp "${ROOT_DIR}/Sources/ViceCoast/Resources/bamberg-terrain.json" "${APP_BUNDLE}/Contents/Resources/bamberg-terrain.json"
+# Also copy SwiftPM resource bundle if generated alongside binary
+BIN_DIR="$(dirname "$BIN_PATH")"
+if [ -d "${BIN_DIR}/ViceCoast_ViceCoast.bundle" ]; then
+    cp -R "${BIN_DIR}/ViceCoast_ViceCoast.bundle" "${APP_BUNDLE}/Contents/Resources/"
+fi
 
 cat > "${APP_BUNDLE}/Contents/Info.plist" << 'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -51,9 +58,9 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" << 'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>3.5.0</string>
+    <string>4.0.0</string>
     <key>CFBundleVersion</key>
-    <string>4</string>
+    <string>5</string>
     <key>NSHumanReadableCopyright</key>
     <string>© 2026 Atelier Astra. Calm things, carefully made.</string>
     <key>LSMinimumSystemVersion</key>

@@ -12,7 +12,11 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "ViceCoast",
-            path: "Sources/ViceCoast"
+            path: "Sources/ViceCoast",
+            resources: [
+                .copy("Resources/bamberg-map-data.json"),
+                .copy("Resources/bamberg-terrain.json")
+            ]
         )
     ]
 )
