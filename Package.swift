@@ -14,8 +14,7 @@ let package = Package(
             name: "ViceCoast",
             path: "Sources/ViceCoast",
             resources: [
-                .copy("Resources/bamberg-map-data.json"),
-                .copy("Resources/bamberg-terrain.json")
+                .copy("Resources/bamberg-accurate.json")
             ]
         )
     ]

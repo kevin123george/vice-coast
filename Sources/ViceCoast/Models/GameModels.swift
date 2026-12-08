@@ -425,13 +425,19 @@ struct BuildingBlock: Identifiable, Sendable {
     let id: String
     let name: String?
     let rect: CGRect
-    let height: Double // building height
+    let polygon: [Vec2] // Exact real OSM oriented polygon footprint!
+    let height: Double // building height in real meters
     let roofHex: String
     let wallHex: String
     let neonTrimHex: String
     let hasPool: Bool
     var isHalfTimbered: Bool = false
     var isGabled: Bool = true
+}
+
+struct BambergPark: Sendable {
+    let name: String
+    let points: [Vec2]
 }
 
 enum BambergLandmarkKind: String, CaseIterable, Sendable {
@@ -480,8 +486,12 @@ struct BambergLandmark: Identifiable, Sendable {
 }
 
 struct BambergRoad: Sendable {
+    let name: String
+    let kind: String // primary, secondary, tertiary, residential, pedestrian, etc.
     let points: [Vec2]
     let width: Double
+    let isBridge: Bool
+    let bounds: CGRect
 }
 
 struct BambergBridge: Sendable {

@@ -136,47 +136,62 @@ final class Vice3DSceneController {
         scene.rootNode.addChildNode(outrunSunNode)
     }
 
-    // MARK: - Real OpenStreetMap Bamberg 3D World
+    // MARK: - Real OpenStreetMap Bamberg 3D World (1-to-1 Google Maps Accurate!)
 
     private func buildBambergCity() {
         let s = Self.worldScale
         let world = CityWorld.shared
 
-        // 1. Lush Franconian Green Hills Base + Warm Altstadt Cobblestone Core
+        // 1. Lush Franconian Green Hills Base + Warm Altstadt Ground
         let meadowGeo = SCNPlane(width: CGFloat(CityWorld.width) * s + 520, height: CGFloat(CityWorld.height) * s + 520)
         meadowGeo.firstMaterial?.diffuse.contents = nsColor("#3B6E4C")
         meadowGeo.firstMaterial?.roughness.contents = 1.0
         let meadowNode = SCNNode(geometry: meadowGeo)
         meadowNode.eulerAngles.x = -.pi / 2
-        meadowNode.position = SCNVector3(CGFloat(CityWorld.width) * s * 0.5, -0.22, CGFloat(CityWorld.height) * s * 0.5)
+        meadowNode.position = SCNVector3(CGFloat(CityWorld.originX) * s, -0.24, CGFloat(CityWorld.originY) * s)
         scene.rootNode.addChildNode(meadowNode)
 
-        let townGeo = SCNPlane(width: CGFloat(CityWorld.width) * s * 0.88, height: CGFloat(CityWorld.height) * s * 0.88)
+        let townGeo = SCNPlane(width: CGFloat(CityWorld.width) * s * 0.92, height: CGFloat(CityWorld.height) * s * 0.92)
         let townMat = SCNMaterial()
-        townMat.diffuse.contents = Self.makeGridTileTexture(base: nsColor("#D8CBB8"), line: nsColor("#BFB09C"))
-        townMat.diffuse.contentsTransform = SCNMatrix4MakeScale(140, 140, 1)
+        townMat.diffuse.contents = Self.makeGridTileTexture(base: nsColor("#D8CBB8"), line: nsColor("#C2B39F"))
+        townMat.diffuse.contentsTransform = SCNMatrix4MakeScale(220, 220, 1)
         townMat.diffuse.wrapS = .repeat
         townMat.diffuse.wrapT = .repeat
         townMat.diffuse.magnificationFilter = .nearest
         townGeo.materials = [townMat]
         let townNode = SCNNode(geometry: townGeo)
         townNode.eulerAngles.x = -.pi / 2
-        townNode.position = SCNVector3(CGFloat(CityWorld.originX - 250) * s, -0.14, CGFloat(CityWorld.originY + 200) * s)
+        townNode.position = SCNVector3(CGFloat(CityWorld.originX) * s, -0.16, CGFloat(CityWorld.originY) * s)
         scene.rootNode.addChildNode(townNode)
 
-        // 2. Real Regnitz River (Water Polygons + Continuous Shimmering River Channel!)
+        // 2. Real 32 Bamberg Parks & Gardens (Rosengarten, Hain, Geyerswörth, etc.)
+        let parkMat = SCNMaterial(); parkMat.diffuse.contents = nsColor("#3CA364")
+        for pk in world.parks where pk.points.count >= 3 {
+            let path = NSBezierPath()
+            for (idx, pt) in pk.points.enumerated() {
+                let p = NSPoint(x: CGFloat(pt.x) * s, y: -CGFloat(pt.y) * s)
+                if idx == 0 { path.move(to: p) } else { path.line(to: p) }
+            }
+            path.close()
+            let shape = SCNShape(path: path, extrusionDepth: 0.08)
+            shape.materials = [parkMat]
+            let n = SCNNode(geometry: shape)
+            n.eulerAngles.x = -.pi / 2
+            n.position = SCNVector3(0, -0.11, 0)
+            scene.rootNode.addChildNode(n)
+        }
+
+        // 3. Real Regnitz River (BOTH Linker & Rechter Regnitzarm + Main-Donau-Kanal!)
         riverMaterial.diffuse.contents = Self.makeOceanTexture()
-        riverMaterial.diffuse.contentsTransform = SCNMatrix4MakeScale(8, 8, 1)
+        riverMaterial.diffuse.contentsTransform = SCNMatrix4MakeScale(10, 10, 1)
         riverMaterial.diffuse.wrapS = .repeat
         riverMaterial.diffuse.wrapT = .repeat
         riverMaterial.diffuse.magnificationFilter = .nearest
         riverMaterial.specular.contents = NSColor.white.withAlphaComponent(0.45)
 
-        // Render exact Regnitz water rings from bamberg-terrain.json
         for ring in world.waterPolygons where ring.count >= 3 {
             let path = NSBezierPath()
             for (idx, pt) in ring.enumerated() {
-                // Note: SCNShape sits in XY plane; when rotated -π/2 around X, shape +Y maps to -Z, so negate Z here!
                 let p = NSPoint(x: CGFloat(pt.x) * s, y: -CGFloat(pt.y) * s)
                 if idx == 0 { path.move(to: p) } else { path.line(to: p) }
             }
@@ -188,101 +203,112 @@ final class Vice3DSceneController {
             wNode.position = SCNVector3(0, -0.07, 0)
             scene.rootNode.addChildNode(wNode)
         }
-
-        // Also reinforce main Regnitz polyline channel right under Altes Rathaus & Klein-Venedig!
-        if world.riverPolyline.count >= 2 {
-            for i in 0..<(world.riverPolyline.count - 1) {
-                let a = world.riverPolyline[i]
-                let b = world.riverPolyline[i + 1]
+        // Reinforce river channels from OSM waterways where polygons are narrow
+        for wl in world.riverPolylines where wl.count >= 2 {
+            for i in 0..<(wl.count - 1) {
+                let a = wl[i], b = wl[i + 1]
                 let delta = b - a
                 let len = CGFloat(delta.length) * s
                 guard len > 0.5 else { continue }
                 let mid = (a + b) * 0.5
                 let ang = atan2(delta.y, delta.x)
-                let seg = SCNPlane(width: len + 6.0, height: 34.0)
+                let seg = SCNPlane(width: len + 4.0, height: 18.0)
                 seg.materials = [riverMaterial]
                 let sn = SCNNode(geometry: seg)
                 sn.eulerAngles = SCNVector3(-.pi / 2, CGFloat(-ang), 0)
-                sn.position = SCNVector3(CGFloat(mid.x) * s, -0.06, CGFloat(mid.y) * s)
+                sn.position = SCNVector3(CGFloat(mid.x) * s, -0.08, CGFloat(mid.y) * s)
                 scene.rootNode.addChildNode(sn)
             }
         }
 
-        // 3. Real 190 OpenStreetMap Bamberg Streets!
-        let roadMat = SCNMaterial()
-        roadMat.diffuse.contents = Self.makeBambergStreetTexture()
-        roadMat.diffuse.wrapS = .repeat
-        roadMat.diffuse.wrapT = .repeat
-        roadMat.diffuse.magnificationFilter = .nearest
+        // 4. All 1,477 Real OpenStreetMap Bamberg Streets (Asphalt Avenues vs Historic Cobblestone Streets!)
+        let majorRoadMat = SCNMaterial()
+        majorRoadMat.diffuse.contents = Self.makeBambergStreetTexture()
+        majorRoadMat.diffuse.wrapS = .repeat
+        majorRoadMat.diffuse.wrapT = .repeat
+        majorRoadMat.diffuse.magnificationFilter = .nearest
+
+        let cobbleRoadMat = SCNMaterial()
+        cobbleRoadMat.diffuse.contents = Self.makeGridTileTexture(base: nsColor("#565B66"), line: nsColor("#464B56"))
+        cobbleRoadMat.diffuse.wrapS = .repeat
+        cobbleRoadMat.diffuse.wrapT = .repeat
+        cobbleRoadMat.diffuse.magnificationFilter = .nearest
+
+        let bridgeDeckMat = SCNMaterial(); bridgeDeckMat.diffuse.contents = nsColor("#4A4F5C")
+        let parapetMat = SCNMaterial(); parapetMat.diffuse.contents = nsColor("#D7C4A3")
 
         for road in world.roads where road.points.count >= 2 {
             let rw = CGFloat(road.width) * s
+            let isMajor = road.kind == "primary" || road.kind == "secondary" || road.kind == "tertiary"
+            let yLevel: CGFloat = road.isBridge ? 0.16 : (isMajor ? 0.02 : 0.0)
+            let mat = isMajor ? majorRoadMat : cobbleRoadMat
+
             for i in 0..<(road.points.count - 1) {
-                let a = road.points[i]
-                let b = road.points[i + 1]
+                let a = road.points[i], b = road.points[i + 1]
                 let delta = b - a
                 let len = CGFloat(delta.length) * s
-                guard len > 0.4 else { continue }
-                let mid = (a + b) * 0.5
-                let ang = atan2(delta.y, delta.x)
-                let seg = SCNPlane(width: len + rw * 0.42, height: rw)
-                seg.materials = [roadMat]
-                let sn = SCNNode(geometry: seg)
-                sn.eulerAngles = SCNVector3(-.pi / 2, CGFloat(-ang), 0)
-                sn.position = SCNVector3(CGFloat(mid.x) * s, 0.0, CGFloat(mid.y) * s)
-                scene.rootNode.addChildNode(sn)
-            }
-        }
-
-        // 4. Real 20 Named Bamberg Stone Bridges spanning the Regnitz!
-        let bridgeDeckMat = SCNMaterial(); bridgeDeckMat.diffuse.contents = nsColor("#4A4F5C")
-        let parapetMat = SCNMaterial(); parapetMat.diffuse.contents = nsColor("#D7C4A3")
-        for br in world.bridges where br.points.count >= 2 {
-            let bw = CGFloat(br.halfWidth * 2.4) * s
-            for i in 0..<(br.points.count - 1) {
-                let a = br.points[i]
-                let b = br.points[i + 1]
-                let delta = b - a
-                let len = CGFloat(delta.length) * s
-                guard len > 0.4 else { continue }
+                guard len > 0.35 else { continue }
                 let mid = (a + b) * 0.5
                 let ang = atan2(delta.y, delta.x)
 
-                let root = SCNNode()
-                root.position = SCNVector3(CGFloat(mid.x) * s, 0.14, CGFloat(mid.y) * s)
-                root.eulerAngles.y = CGFloat(-ang)
-
-                let deck = SCNBox(width: len + 2.5, height: 0.45, length: bw, chamferRadius: 0.08)
-                deck.materials = [bridgeDeckMat]
-                root.addChildNode(SCNNode(geometry: deck))
-
-                for zSide in [-1.0, 1.0] {
-                    let rail = SCNBox(width: len + 2.2, height: 1.35, length: 0.65, chamferRadius: 0.08)
-                    rail.materials = [parapetMat]
-                    let rn = SCNNode(geometry: rail)
-                    rn.position = SCNVector3(0, 0.72, CGFloat(zSide) * (bw * 0.5))
-                    root.addChildNode(rn)
+                if road.isBridge {
+                    let bRoot = SCNNode()
+                    bRoot.position = SCNVector3(CGFloat(mid.x) * s, yLevel, CGFloat(mid.y) * s)
+                    bRoot.eulerAngles.y = CGFloat(-ang)
+                    let deck = SCNBox(width: len + 2.0, height: 0.45, length: rw, chamferRadius: 0.06)
+                    deck.materials = [bridgeDeckMat]
+                    bRoot.addChildNode(SCNNode(geometry: deck))
+                    for zSide in [-1.0, 1.0] {
+                        let rail = SCNBox(width: len + 1.8, height: 1.25, length: 0.55, chamferRadius: 0.06)
+                        rail.materials = [parapetMat]
+                        let rn = SCNNode(geometry: rail); rn.position = SCNVector3(0, 0.68, CGFloat(zSide) * (rw * 0.5))
+                        bRoot.addChildNode(rn)
+                    }
+                    scene.rootNode.addChildNode(bRoot)
+                } else {
+                    let seg = SCNPlane(width: len + rw * 0.35, height: rw)
+                    seg.materials = [mat]
+                    let sn = SCNNode(geometry: seg)
+                    sn.eulerAngles = SCNVector3(-.pi / 2, CGFloat(-ang), 0)
+                    sn.position = SCNVector3(CGFloat(mid.x) * s, yLevel, CGFloat(mid.y) * s)
+                    scene.rootNode.addChildNode(sn)
                 }
-                scene.rootNode.addChildNode(root)
             }
         }
 
-        // 5. All 260 Real Bamberg Altstadt Franconian Houses (Gabled Terracotta Roofs & Fachwerk Facades!)
-        for b in world.buildings where b.height > 1.0 {
-            buildBambergHouse(b)
+        // 5. All 950 Real True-Polygon Bamberg Buildings (Shared Materials for 60fps Metal Speed!)
+        let wallPaletteHexes = ["#F2DEC2", "#E8B99A", "#E6C7A8", "#DFC2B0", "#F3E5D0", "#D9B48F", "#D5C6B5", "#E8CFAC"]
+        let accentPaletteHexes = ["#FFB45E", "#3FF2FF", "#FF5E9C", "#7CF5D4", "#FFD15C"]
+        var sharedWallMats: [SCNMaterial] = []
+        for i in 0..<wallPaletteHexes.count {
+            let day = Self.makeBuildingFacadeTexture(wallColor: nsColor(wallPaletteHexes[i]), accentColor: nsColor(accentPaletteHexes[i % accentPaletteHexes.count]), night: false, timber: i % 3 == 0)
+            let night = Self.makeBuildingFacadeTexture(wallColor: .black, accentColor: nsColor(accentPaletteHexes[i % accentPaletteHexes.count]), night: true, timber: false)
+            sharedWallMats.append(makeTrackedWallMat(day: day, night: night, tileX: 5.5, tileY: 2.2))
+        }
+        let roofHexes = ["#B54A32", "#A33E29", "#C45B3B", "#8F3828", "#4A5260", "#B85138"]
+        let sharedRoofMats: [SCNMaterial] = roofHexes.map { hex in
+            let m = SCNMaterial(); m.diffuse.contents = nsColor(hex); return m
         }
 
-        // 6. All 8 Bespoke Low-Poly 3D Bamberg Landmarks!
+        for (idx, b) in world.buildings.enumerated() where b.polygon.count >= 3 {
+            buildTruePolygonBambergBuilding(
+                b,
+                wallMat: sharedWallMats[idx % sharedWallMats.count],
+                roofMat: sharedRoofMats[idx % sharedRoofMats.count]
+            )
+        }
+
+        // 6. All 8 Verified Google Maps Bamberg Landmarks!
         for lm in world.landmarks {
             buildBambergLandmark(lm)
         }
 
-        // 7. Franconian Linden & Chestnut Trees
+        // 7. Franconian Linden & Chestnut Trees in real Bamberg parks
         for tree in world.palms {
             buildBambergTree(tree)
         }
 
-        // 8. 3D Wedge Stunt Ramps, Speed Trap Radar Arches & Pay 'n' Spray
+        // 8. 3D Stunt Ramps, Speed Trap Radar Arches & Pay 'n' Spray
         for ramp in world.stuntRamps {
             build3DStuntRamp(ramp)
         }
@@ -290,6 +316,27 @@ final class Vice3DSceneController {
             build3DSpeedTrapArch(trap)
         }
         buildPayNSprayBay()
+    }
+
+    private func buildTruePolygonBambergBuilding(_ b: BuildingBlock, wallMat: SCNMaterial, roofMat: SCNMaterial) {
+        let s = Self.worldScale
+        let bh = CGFloat(max(5.5, b.height * 1.15)) // Crisp 3D height matching real Bamberg stories!
+
+        let path = NSBezierPath()
+        for (i, pt) in b.polygon.enumerated() {
+            let p = NSPoint(x: CGFloat(pt.x) * s, y: -CGFloat(pt.y) * s)
+            if i == 0 { path.move(to: p) } else { path.line(to: p) }
+        }
+        path.close()
+
+        let shape = SCNShape(path: path, extrusionDepth: bh)
+        shape.chamferRadius = 0.25
+        // Slot 0 = front (+Z local -> top roof!), Slot 1 = back (bottom), Slot 2 = extruded walls!
+        shape.materials = [roofMat, wallMat, wallMat, roofMat, roofMat]
+        let node = SCNNode(geometry: shape)
+        node.eulerAngles.x = -.pi / 2
+        node.position = SCNVector3(0, bh * 0.5, 0)
+        scene.rootNode.addChildNode(node)
     }
 
     // MARK: - Bespoke Low-Poly 3D Bamberg Landmarks (Modeled after Little Bamberg!)
@@ -661,16 +708,17 @@ final class Vice3DSceneController {
     private func buildSkyAndRiverLife() {
         let s = Self.worldScale
 
-        // Neon Street Billboards welcoming you to Retro 3D Bamberg!
-        buildStreetBillboard(at: Vec2(x: 3440, y: 2310), text: "ATELIER ASTRA · BAMBERG", accentHex: "#3FF2FF", angle: 2.48)
-        buildStreetBillboard(at: Vec2(x: 2740, y: 2525), text: "VICE FM 86.4 · ALTSTADT", accentHex: "#FF5E9C", angle: 0.0)
+        // Neon Street Billboards welcoming you to 1-to-1 Retro 3D Bamberg!
+        buildStreetBillboard(at: CityWorld.fromMeters(38.0, -56.0), text: "ATELIER ASTRA · BAMBERG", accentHex: "#3FF2FF", angle: 2.48)
+        buildStreetBillboard(at: CityWorld.fromMeters(215.0, -64.0), text: "VICE FM 86.4 · LANGE STRASSE", accentHex: "#FF5E9C", angle: 0.16)
 
         // Cute low-poly boats bobbing gently on the Regnitz River!
-        let boatSpots: [(Double, Double)] = [(3160, 2320), (2680, 1980), (3540, 3920), (2280, 1690)]
-        for (i, (bx, by)) in boatSpots.enumerated() {
+        let boatMeterSpots: [(Double, Double)] = [(-18, -52), (-95, -145), (140, 380), (-210, -295)]
+        for (i, (bx, by)) in boatMeterSpots.enumerated() {
+            let p = CityWorld.fromMeters(bx, by)
             let bRoot = SCNNode()
-            let bz = CGFloat(by) * s
-            bRoot.position = SCNVector3(CGFloat(bx) * s, 0.45, bz)
+            let bz = CGFloat(p.y) * s
+            bRoot.position = SCNVector3(CGFloat(p.x) * s, 0.45, bz)
             let hull = SCNBox(width: 2.6, height: 1.1, length: 6.4, chamferRadius: 0.3)
             hull.firstMaterial?.diffuse.contents = NSColor.white
             bRoot.addChildNode(SCNNode(geometry: hull))
@@ -696,9 +744,9 @@ final class Vice3DSceneController {
                 pn.position = SCNVector3(CGFloat(puff - 1) * 12, CGFloat(puff % 2) * 2.5, 0)
                 cRoot.addChildNode(pn)
             }
-            let cx = CGFloat(160 + (i * 79) % 860)
-            let cy = CGFloat(110 + (i % 4) * 16)
-            let cz = CGFloat(140 + (i * 97) % 820)
+            let cx = CGFloat(650 + (i * 97) % 860)
+            let cy = CGFloat(115 + (i % 4) * 16)
+            let cz = CGFloat(650 + (i * 113) % 860)
             cRoot.position = SCNVector3(cx, cy, cz)
             scene.rootNode.addChildNode(cRoot)
             cloudNodes.append((cRoot, CGFloat(1.8 + Double(i % 3) * 0.9)))
@@ -706,13 +754,13 @@ final class Vice3DSceneController {
 
         // Neon Night Starfield
         let starMat = SCNMaterial(); starMat.diffuse.contents = NSColor.white; starMat.emission.contents = nsColor("#C4F4FF"); starMat.lightingModel = .constant
-        let starGeo = SCNBox(width: 1.2, height: 1.2, length: 1.2, chamferRadius: 0.2)
+        let starGeo = SCNBox(width: 1.3, height: 1.3, length: 1.3, chamferRadius: 0.2)
         starGeo.materials = [starMat]
         for i in 0..<85 {
             let sn = SCNNode(geometry: starGeo)
             let ang = Double(i) * 2.39996
-            let rad = 280.0 + Double((i * 37) % 340)
-            sn.position = SCNVector3(CGFloat(640 + cos(ang) * rad), CGFloat(135 + (i % 7) * 18), CGFloat(520 + sin(ang) * rad))
+            let rad = 320.0 + Double((i * 41) % 380)
+            sn.position = SCNVector3(CGFloat(1040 + cos(ang) * rad), CGFloat(140 + (i % 7) * 18), CGFloat(1040 + sin(ang) * rad))
             starfieldNode.addChildNode(sn)
         }
         starfieldNode.isHidden = true
@@ -1323,7 +1371,7 @@ final class Vice3DSceneController {
         }
         for (cloud, speed) in cloudNodes {
             var x = cloud.position.x + speed * 0.03
-            if x > 1050 { x = 80 }
+            if x > 1650 { x = 520 }
             cloud.position.x = x
         }
         for (boat, baseZ, phase) in riverBoats {
@@ -1573,10 +1621,12 @@ final class Vice3DSceneController {
         let shakeY = engine.screenShake > 0.1 ? CGFloat(Double.random(in: -engine.screenShake...engine.screenShake)) * 0.08 : 0
 
         if engine.screenState == .title {
-            // Sweeping street-level vista across Untere Brücke framing Altes Rathaus & Bamberger Dom spires!
-            let sway = sin(engine.worldTime * 0.25) * 28.0
-            cameraNode.position = SCNVector3(CGFloat(3510 + sway) * s, 14.0, CGFloat(2270 - sway * 0.5) * s)
-            cameraNode.look(at: SCNVector3(CGFloat(3080) * s, 11.5, CGFloat(2660) * s))
+            // Sweeping open Regnitz riverfront vista from Am Kranen / Untere Brücke framing Altes Rathaus & Bamberger Dom!
+            let sway = sin(engine.worldTime * 0.25) * 18.0
+            let camPt = CityWorld.fromMeters(12.0 + sway * 0.4, -76.0 - sway * 0.2)
+            let lookPt = CityWorld.fromMeters(-30.0, 12.0)
+            cameraNode.position = SCNVector3(CGFloat(camPt.x) * s, 21.0, CGFloat(camPt.y) * s)
+            cameraNode.look(at: SCNVector3(CGFloat(lookPt.x) * s, 11.5, CGFloat(lookPt.y) * s))
             cameraNode.camera?.fieldOfView = 62
             return
         }

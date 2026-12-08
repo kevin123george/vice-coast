@@ -46,6 +46,7 @@ final class ViceGameEngine {
     var stuntRamps: [StuntRamp] = []
     var activeMission: ActiveMission?
     var banner: FloatingBanner?
+    var currentStreetName: String = "OBSTMARKT"
 
     // Camera & Screen FX
     var cameraPos = CityWorld.playerSpawnPos
@@ -203,43 +204,45 @@ final class ViceGameEngine {
 
         var spawned: [Vehicle] = [starterCar]
 
-        // Parked exotic rides around iconic Bamberg landmarks ready to steal!
-        let parkedSpecs: [(VehicleKind, Double, Double, Double, String)] = [
-            (.cheetah, 3710, 2020, 2.4, "#FF5E9C"),        // Maxplatz
-            (.starlightGT, 2670, 2510, 0.1, "#A78BFA"),    // Schlenkerla
-            (.muscle, 1930, 2910, -0.4, "#FFB45E"),        // Bamberger Dom
-            (.viceCab, 3360, 2360, 2.5, "#FFD15C"),        // Untere Brücke
-            (.cheetah, 2310, 1650, 0.6, "#3FF2FF"),        // Klein-Venedig
-            (.palmSpider, 3650, 4240, -1.4, "#FF75B5"),    // Concordia
-            (.police, 3840, 1940, 2.9, "#F2FAFF"),         // Near Pay 'n' Spray
-            (.interceptor, 1620, 2340, 0.3, "#182235")     // Rosengarten
+        // Parked exotic rides around exact Google Maps Bamberg landmarks ready to steal!
+        let parkedMeterSpecs: [(VehicleKind, Double, Double, Double, String)] = [
+            (.cheetah, 185, -285, 2.1, "#FF5E9C"),        // Maxplatz
+            (.starlightGT, -125, -10, 0.1, "#A78BFA"),    // Schlenkerla / Dominikanerstraße
+            (.muscle, -265, 80, -0.4, "#FFB45E"),         // Bamberger Dom / Karolinenstraße
+            (.viceCab, 122, -122, 2.2, "#FFD15C"),        // Grüner Markt
+            (.cheetah, -255, -265, 0.6, "#3FF2FF"),       // Klein-Venedig / Sandstraße
+            (.palmSpider, 118, 515, -1.4, "#FF75B5"),     // Concordia
+            (.police, 370, -4, 3.0, "#F2FAFF"),           // Schönleinsplatz / Lange Straße
+            (.interceptor, -335, -55, 0.3, "#182235")     // Rosengarten / Neue Residenz
         ]
-        for (kind, x, y, ang, hex) in parkedSpecs {
-            spawned.append(Vehicle(id: UUID(), kind: kind, pos: Vec2(x: x, y: y), angle: ang, colorHex: hex, health: kind.baseHealth))
+        for (kind, mx, my, ang, hex) in parkedMeterSpecs {
+            spawned.append(Vehicle(id: UUID(), kind: kind, pos: CityWorld.fromMeters(mx, my), angle: ang, colorHex: hex, health: kind.baseHealth))
         }
 
         // Cruising AI Traffic on real Bamberg streets!
-        for i in 0..<14 {
+        for i in 0..<18 {
             spawned.append(makeTrafficVehicle(seed: i))
         }
         vehicles = spawned
 
-        // Strolling Bamberg Altstadt pedestrians around Maxplatz, Untere Brücke, Domberg & Klein-Venedig
+        // Strolling Bamberg Altstadt pedestrians on Maxplatz, Grüner Markt, Lange Straße, Dominikanerstraße & Domplatz
         let shirts = ["#FF5E9C", "#3FF2FF", "#FFD15C", "#FFB45E", "#A78BFA", "#7CF5D4", "#FFFFFF"]
         let hairs = ["#2A1A1F", "#F2C14E", "#5C3A21", "#1B1B2F"]
-        let pedZones: [(Double, Double)] = [
-            (3720, 2000), (3550, 2180), (3310, 2410), (2630, 2520),
-            (1910, 2920), (1560, 2340), (2290, 1620), (3660, 4240)
+        let pedMeterZones: [(Double, Double)] = [
+            (182, -288), (138, -168), (52, -68), (-132, -8),
+            (-265, 78), (-355, -62), (-250, -240), (260, -54)
         ]
         var peds: [Pedestrian] = []
-        for i in 0..<28 {
-            let base = pedZones[i % pedZones.count]
-            let px = base.0 + Double(((i * 37) % 120) - 60)
-            let py = base.1 + Double(((i * 53) % 120) - 60)
+        for i in 0..<30 {
+            let base = pedMeterZones[i % pedMeterZones.count]
+            let p = CityWorld.fromMeters(
+                base.0 + Double(((i * 11) % 24) - 12),
+                base.1 + Double(((i * 13) % 24) - 12)
+            )
             peds.append(
                 Pedestrian(
                     id: UUID(),
-                    pos: Vec2(x: px, y: py),
+                    pos: p,
                     angle: Double(i) * 0.9,
                     walkSpeed: 28 + Double(i % 4) * 7,
                     shirtHex: shirts[i % shirts.count],
@@ -253,6 +256,7 @@ final class ViceGameEngine {
         cameraPos = player.pos
         cameraYaw = CityWorld.playerSpawnAngle
         cameraZoom = 1.0
+        currentStreetName = world.nearestStreetName(to: player.pos)
         missionIndex = 0
         assignNextMission()
     }
@@ -263,10 +267,11 @@ final class ViceGameEngine {
         let kind = trafficKinds[i % trafficKinds.count]
         let color = trafficColors[(i * 3) % trafficColors.count]
 
-        // Spawn onto real Bamberg OSM street segments!
-        let validRoads = world.roads.filter { $0.points.count >= 2 }
-        if !validRoads.isEmpty {
-            let road = validRoads[abs(i * 7) % validRoads.count]
+        // Prefer real drivable Bamberg avenues (primary, secondary, tertiary, residential)
+        let drivable = world.roads.filter { $0.points.count >= 2 && ($0.kind == "primary" || $0.kind == "secondary" || $0.kind == "tertiary" || $0.kind == "residential") }
+        let pool = drivable.isEmpty ? world.roads : drivable
+        if !pool.isEmpty {
+            let road = pool[abs(i * 17) % pool.count]
             let segIdx = abs(i * 3) % max(1, road.points.count - 1)
             let a = road.points[segIdx]
             let b = road.points[min(road.points.count - 1, segIdx + 1)]
@@ -275,7 +280,7 @@ final class ViceGameEngine {
             v.aiTargetSpeed = 115 + Double((i * 19) % 65)
             return v
         }
-        var fallback = Vehicle(id: UUID(), kind: kind, pos: Vec2(x: 3420, y: 2350), angle: 2.48, colorHex: color, health: kind.baseHealth, isTrafficAI: true)
+        var fallback = Vehicle(id: UUID(), kind: kind, pos: CityWorld.fromMeters(210, -64), angle: 0.16, colorHex: color, health: kind.baseHealth, isTrafficAI: true)
         fallback.aiTargetSpeed = 130
         return fallback
     }
@@ -448,6 +453,9 @@ final class ViceGameEngine {
         updateWantedSystem(dt: dt)
         updateParticles(dt: dt)
         updateCamera(dt: dt)
+        if frameTick % 12 == 0 {
+            currentStreetName = world.nearestStreetName(to: player.pos)
+        }
 
         // Maintain lively traffic density after explosions
         trafficRespawnTimer += dt
@@ -1284,8 +1292,9 @@ final class ViceGameEngine {
             if policeSpawnTimer <= 0 {
                 policeSpawnTimer = 3.2
                 let spawnCandidates: [Vec2] = [
-                    Vec2(x: 3740, y: 1995), Vec2(x: 1920, y: 2920),
-                    Vec2(x: 2300, y: 1620), Vec2(x: 3650, y: 4220), Vec2(x: 2630, y: 2520)
+                    CityWorld.fromMeters(185, -285), CityWorld.fromMeters(-270, 82),
+                    CityWorld.fromMeters(-255, -245), CityWorld.fromMeters(145, 420),
+                    CityWorld.fromMeters(380, -4)
                 ]
                 let pick = spawnCandidates.max(by: { $0.distance(to: player.pos) < $1.distance(to: player.pos) }) ?? Vec2(x: 820, y: 240)
                 let ang = atan2(player.pos.y - pick.y, player.pos.x - pick.x)
@@ -1546,29 +1555,29 @@ final class ViceGameEngine {
                 kind: .heistEscape,
                 title: "DOMBERG VAULT HEIST",
                 objective: "Grab the briefcase at Bamberger Dom, then escape to Concordia",
-                targetPos: Vec2(x: 1930, y: 2910),
+                targetPos: CityWorld.fromMeters(-275, 82),
                 rewardCash: 1200,
-                timeRemaining: 80,
+                timeRemaining: 85,
                 stage: 0,
-                secondaryTarget: Vec2(x: 3640, y: 4220)
+                secondaryTarget: CityWorld.fromMeters(118, 520)
             )
         case 1:
             activeMission = ActiveMission(
                 kind: .vipTaxi,
                 title: "SCHLENKERLA EXPRESS",
-                objective: "Pick up the VIP keg at Schlenkerla → rush across Untere Brücke to Maxplatz",
-                targetPos: Vec2(x: 2640, y: 2520),
+                objective: "Pick up the VIP keg at Schlenkerla → rush down Grüner Markt to Maxplatz",
+                targetPos: CityWorld.fromMeters(-132, -8),
                 rewardCash: 950,
-                timeRemaining: 70,
+                timeRemaining: 75,
                 stage: 0,
-                secondaryTarget: Vec2(x: 3740, y: 1995)
+                secondaryTarget: CityWorld.fromMeters(185, -288)
             )
         case 2:
             activeMission = ActiveMission(
                 kind: .chaosRampage,
-                title: "ALTSTADT RAMPAGE",
-                objective: "Smash props or blast cars (J) around Altes Rathaus for 8 chaos points!",
-                targetPos: Vec2(x: 3340, y: 2390),
+                title: "LANGE STRASSE RAMPAGE",
+                objective: "Smash props or blast cars (J) along Lange Straße for 8 chaos points!",
+                targetPos: CityWorld.fromMeters(255, -56),
                 rewardCash: 1400,
                 timeRemaining: 75,
                 stage: 0,
@@ -1579,9 +1588,9 @@ final class ViceGameEngine {
         case 3:
             activeMission = ActiveMission(
                 kind: .speedBlitz,
-                title: "KLEIN-VENEDIG BLITZ",
+                title: "ALTSTADT SPEED BLITZ",
                 objective: "Blast through 2 Bamberg Speed Traps at 95+ MPH",
-                targetPos: Vec2(x: 3340, y: 2390),
+                targetPos: CityWorld.fromMeters(255, -56),
                 rewardCash: 1050,
                 timeRemaining: 80,
                 stage: 0,
@@ -1594,7 +1603,7 @@ final class ViceGameEngine {
                 kind: .stuntRun,
                 title: "REGNITZ RIVER JUMP",
                 objective: "Launch off any Bamberg Stunt Ramp at 65+ MPH",
-                targetPos: Vec2(x: 3393, y: 2487),
+                targetPos: CityWorld.fromMeters(24, -48),
                 rewardCash: 900,
                 timeRemaining: 65,
                 stage: 0,
@@ -1605,9 +1614,9 @@ final class ViceGameEngine {
                 kind: .hotDelivery,
                 title: "ROSENGARTEN CASSETTE",
                 objective: "Deliver the synth master tape up to Rosengarten Pavilion",
-                targetPos: Vec2(x: 1540, y: 2310),
+                targetPos: CityWorld.fromMeters(-358, -66),
                 rewardCash: 1000,
-                timeRemaining: 70,
+                timeRemaining: 75,
                 stage: 0,
                 secondaryTarget: nil
             )

@@ -330,8 +330,22 @@ struct MainView: View {
 
                 Spacer()
 
-                // Bottom-Right: Digital Speedometer + Vehicle Status + Controls
-                VStack(alignment: .trailing, spacing: 8) {
+                // Bottom-Right: Live Bamberg Street Sign + Digital Speedometer + Controls
+                VStack(alignment: .trailing, spacing: 7) {
+                    // Live Real Bamberg Street Sign Pill!
+                    HStack(spacing: 5) {
+                        Image(systemName: "location.fill")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(Color(hex: "#3FF2FF"))
+                        Text(engine.currentStreetName)
+                            .font(.system(size: 10.5, weight: .black, design: .monospaced))
+                            .tracking(0.8)
+                            .foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4.5)
+                    .background(hudPanelBackground(borderHex: "#3FF2FF"))
+
                     HStack(alignment: .lastTextBaseline, spacing: 10) {
                         VStack(alignment: .trailing, spacing: 2) {
                             Text(engine.currentVehicle?.kind.displayName ?? "ON FOOT · \(engine.player.weapon.label)")
@@ -664,42 +678,63 @@ private struct ViceRadarMinimap: View {
     var body: some View {
         let _ = engine.frameTick
         Canvas { ctx, size in
-            // Center radar around historic Bamberg Altstadt core (x: 1100..4400, y: 1100..4600)
-            let minX = 950.0, maxX = 4550.0
-            let minY = 1050.0, maxY = 4650.0
+            // Live player-centered 1-to-1 Bamberg GPS window (±420 real meters around the player!)
+            let halfSpan = 420.0 * CityWorld.meterScale
+            let cx = engine.player.pos.x
+            let cy = engine.player.pos.y
+            let minX = cx - halfSpan
+            let minY = cy - halfSpan
+            let span = halfSpan * 2.0
+
             func pt(_ v: Vec2) -> CGPoint {
                 CGPoint(
-                    x: (v.x - minX) / (maxX - minX) * size.width,
-                    y: (v.y - minY) / (maxY - minY) * size.height
+                    x: (v.x - minX) / span * size.width,
+                    y: (v.y - minY) / span * size.height
                 )
             }
 
             ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(hex: "#101E2B")))
 
-            // Real Bamberg Regnitz River polygons & polyline!
+            // Real Bamberg Parks (emerald)
+            for pk in engine.world.parks where pk.points.count >= 3 {
+                var p = Path()
+                for (i, v) in pk.points.enumerated() {
+                    if i == 0 { p.move(to: pt(v)) } else { p.addLine(to: pt(v)) }
+                }
+                p.closeSubpath()
+                ctx.fill(p, with: .color(Color(hex: "#2B7A54").opacity(0.50)))
+            }
+
+            // BOTH Real Arms of the Regnitz River!
             for ring in engine.world.waterPolygons where ring.count >= 3 {
                 var p = Path()
                 for (i, v) in ring.enumerated() {
                     if i == 0 { p.move(to: pt(v)) } else { p.addLine(to: pt(v)) }
                 }
                 p.closeSubpath()
-                ctx.fill(p, with: .color(Color(hex: "#1CA8BE").opacity(0.72)))
+                ctx.fill(p, with: .color(Color(hex: "#1CA8BE").opacity(0.80)))
             }
-            if engine.world.riverPolyline.count >= 2 {
+            for wl in engine.world.riverPolylines where wl.count >= 2 {
                 var rp = Path()
-                for (i, v) in engine.world.riverPolyline.enumerated() {
+                for (i, v) in wl.enumerated() {
                     if i == 0 { rp.move(to: pt(v)) } else { rp.addLine(to: pt(v)) }
                 }
-                ctx.stroke(rp, with: .color(Color(hex: "#3FF2FF").opacity(0.55)), style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
+                ctx.stroke(rp, with: .color(Color(hex: "#3FF2FF").opacity(0.45)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
             }
 
-            // Real 190 Bamberg OSM streets!
-            for road in engine.world.roads where road.points.count >= 2 {
+            // Real 1,477 Bamberg OSM Street Segments (major roads brighter & thicker like Google Maps!)
+            let viewRect = CGRect(x: minX - 150, y: minY - 150, width: span + 300, height: span + 300)
+            for road in engine.world.roads where road.points.count >= 2 && road.bounds.intersects(viewRect) {
                 var sp = Path()
                 for (i, v) in road.points.enumerated() {
                     if i == 0 { sp.move(to: pt(v)) } else { sp.addLine(to: pt(v)) }
                 }
-                ctx.stroke(sp, with: .color(Color.white.opacity(0.24)), lineWidth: 1.3)
+                let isMajor = road.kind == "primary" || road.kind == "secondary" || road.kind == "tertiary"
+                ctx.stroke(
+                    sp,
+                    with: .color(isMajor ? Color(hex: "#FFE3A3").opacity(0.65) : Color.white.opacity(0.28)),
+                    lineWidth: isMajor ? 2.1 : 1.05
+                )
             }
 
             // Pay 'n' Spray dot (amber)
@@ -719,8 +754,9 @@ private struct ViceRadarMinimap: View {
 
             if let m = engine.activeMission {
                 let mp = pt(m.targetPos)
+                let clamped = CGPoint(x: max(6, min(size.width - 6, mp.x)), y: max(6, min(size.height - 6, mp.y)))
                 let r = 4.0 + 2.0 * sin(engine.worldTime * 6.0)
-                ctx.fill(Path(ellipseIn: CGRect(x: mp.x - r, y: mp.y - r, width: r * 2, height: r * 2)), with: .color(Color(hex: "#3FF2FF")))
+                ctx.fill(Path(ellipseIn: CGRect(x: clamped.x - r, y: clamped.y - r, width: r * 2, height: r * 2)), with: .color(Color(hex: "#3FF2FF")))
             }
 
             let flashRed = sin(engine.worldTime * 14.0) >= 0
@@ -738,15 +774,15 @@ private struct ViceRadarMinimap: View {
                 ctx.fill(Path(CGRect(x: hp.x - 1.2, y: hp.y - 4.5, width: 2.4, height: 9)), with: .color(Color(hex: "#3FF2FF")))
             }
 
-            // Player triangle
-            let pp = pt(engine.player.pos)
+            // Player triangle centered on radar!
+            let pp = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
             var pCtx = ctx
             pCtx.translateBy(x: pp.x, y: pp.y)
             pCtx.rotate(by: .radians(engine.player.angle))
             var arrow = Path()
-            arrow.move(to: CGPoint(x: 5.5, y: 0))
-            arrow.addLine(to: CGPoint(x: -4, y: -3.5))
-            arrow.addLine(to: CGPoint(x: -4, y: 3.5))
+            arrow.move(to: CGPoint(x: 6.0, y: 0))
+            arrow.addLine(to: CGPoint(x: -4.2, y: -3.8))
+            arrow.addLine(to: CGPoint(x: -4.2, y: 3.8))
             arrow.closeSubpath()
             pCtx.fill(arrow, with: .color(.white))
         }
